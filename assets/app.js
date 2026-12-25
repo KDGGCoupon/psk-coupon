@@ -21,6 +21,7 @@ const GROUPS = [
   { id: "howLimit", sub: "時段・上架", options: [
     ["平日限定", (c) => c.restrictions.includes("平日限定")],
     ["晚間限定", (c) => c.restrictions.includes("晚間限定")],
+    ["假日可用", (c) => !c.restrictions.includes("平日限定")],
     ["官網上架", (c) => c.listed],
   ]},
   { id: "pizzaSize", title: "2. 比薩種類", sub: "尺寸", options: [
