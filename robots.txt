@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://kdggcoupon.github.io/psk-coupon/sitemap.xml
+Sitemap: https://psk.kdggcoupon.com/sitemap.xml
