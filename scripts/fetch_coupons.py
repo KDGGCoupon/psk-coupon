@@ -138,6 +138,11 @@ def parse_detail(code, page):
         if len(line) > 8 and not items:
             items = line
     if price is None:
+        pm = re.search(r"\$([\d,]+)元起", items + " " + name)
+        if pm:
+            price = int(pm.group(1).replace(",", ""))
+            price_note = "起"
+    if price is None:
         pm = PRICE_RE.search(name)
         if pm:
             price = int(pm.group(1).replace(",", ""))
