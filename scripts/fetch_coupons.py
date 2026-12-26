@@ -24,31 +24,42 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import http.cookiejar
+import random
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 BASE = "https://www.pizzahut.com.tw"
 HEADERS = {
-    "User-Agent": "Mozilla/5.0 (compatible; coupon-collector/1.0)",
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Accept": "application/json, text/javascript, */*; q=0.01",
+    "Accept-Language": "zh-TW,zh;q=0.9,en;q=0.8",
     "Referer": BASE + "/promotions/?mode=cpSch&type=plu",
+    "X-Requested-With": "XMLHttpRequest",
+    "Origin": BASE,
 }
-CONCURRENCY = 8
+# GitHub Actions 首次掃描約 31 秒就失敗，研判併發太高或特徵太明顯被擋；
+# 降併發、加隨機間隔與較長退避，寧可掃慢一點也要掃完。
+CONCURRENCY = 3
+_cookie_jar = http.cookiejar.CookieJar()
+_opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(_cookie_jar))
 KNOWN_RANGES = [(16000, 17000), (92000, 95000)]
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "data" / "coupons.json"
 TZ = timezone(timedelta(hours=8))
 
 
-def fetch(url, data=None, retries=3):
+def fetch(url, data=None, retries=5):
     for attempt in range(retries):
         req = urllib.request.Request(url, data=data, headers=HEADERS)
         try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
+            time.sleep(random.uniform(0.05, 0.35))
+            with _opener.open(req, timeout=30) as resp:
                 return resp.read().decode("utf-8", "replace")
         except urllib.error.HTTPError as e:
             if e.code in (429, 500, 502, 503, 504) and attempt < retries - 1:
-                time.sleep(2 ** attempt * 3)
+                time.sleep(min(60, 2 ** attempt * 5) + random.uniform(0, 3))
                 continue
             return None
         except Exception:
@@ -77,10 +88,15 @@ def check_code(code):
 
 def scan(codes):
     valid = {}
+    failed = 0
     with ThreadPoolExecutor(CONCURRENCY) as ex:
         for code, result in ex.map(check_code, codes):
             if result:
                 valid[code] = result
+            elif result is None:
+                failed += 1
+    if failed:
+        print(f"  其中 {failed} 組連線失敗（非無效代碼）", flush=True)
     return valid
 
 
@@ -174,6 +190,7 @@ def detail(code):
 
 def main():
     t0 = time.time()
+    fetch(BASE + "/promotions/?mode=cpSch&type=plu")  # 先拿 session cookie
     listed = listed_codes()
     print(f"官網上架代碼 {len(listed)} 組: {sorted(listed)}", flush=True)
 
