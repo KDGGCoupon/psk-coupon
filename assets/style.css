@@ -41,7 +41,7 @@ main{max-width:720px;margin:0 auto;padding:12px}
 .card.featured .code{font-size:34px;padding:12px 4px}
 .featured-badge{display:inline-block;background:var(--red);color:#fff;border-radius:999px;padding:4px 11px;font-size:14px;font-weight:800;margin-bottom:9px}
 .card-top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
-.card-name{font-size:17px;font-weight:700;line-height:1.35}
+.card-name{font-size:17px;font-weight:700;line-height:1.35;min-width:0;overflow-wrap:anywhere}
 .discount{background:var(--red);color:#fff;border-radius:8px;padding:3px 8px;font-weight:700;flex:none}
 .items{margin:8px 0;color:#333;line-height:1.55;word-break:break-word}
 .tags{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
