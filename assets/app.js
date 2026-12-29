@@ -72,6 +72,13 @@ let ALL = [];
 
 const hay = (c) => c.name + " " + c.items;
 const matchOpt = (opt, c) => opt[1] instanceof RegExp ? opt[1].test(hay(c)) : opt[1](c);
+// 站長規則（2026-12-28）：平日若有 199 元披薩，置頂放大。
+const TAIPEI_WEEKDAY = new Intl.DateTimeFormat("en-US", {
+  timeZone: "Asia/Taipei", weekday: "short",
+}).format(new Date());
+const IS_WEEKDAY = !["Sat", "Sun"].includes(TAIPEI_WEEKDAY);
+const isFeatured = (c) => IS_WEEKDAY && c.price === 199 &&
+  c.restrictions.includes("平日限定") && /比薩|披薩/.test(hay(c));
 
 function dedupeKey(c) {
   return c.items.replace(/[\s　]/g, "") + "|" + c.price + "|" + c.channels.join(",");
@@ -107,7 +114,11 @@ function filtered() {
     priceDesc: (a, b) => (b.price ?? -1) - (a.price ?? -1),
     code: (a, b) => a.code < b.code ? -1 : 1,
   }[state.sort];
-  return { list: [...list].sort(by), before };
+  return {
+    list: [...list].sort((a, b) =>
+      Number(isFeatured(b)) - Number(isFeatured(a)) || by(a, b)),
+    before,
+  };
 }
 
 function chip(label, active, onClick, count, cls) {
@@ -153,7 +164,7 @@ async function copyText(t) {
 
 function card(c) {
   const el = document.createElement("article");
-  el.className = "card";
+  el.className = "card" + (isFeatured(c) ? " featured" : "");
   const tags = [];
   if (c.listed) tags.push("官網上架");
   if (c.channels.includes("pickup") && c.channels.includes("delivery")) tags.push("外帶・外送");
@@ -161,6 +172,7 @@ function card(c) {
   else if (c.channels.includes("delivery")) tags.push("外送");
   for (const r of c.restrictions) tags.push(r);
   el.innerHTML = `
+    ${isFeatured(c) ? `<div class="featured-badge">🔥 平日 $199 大比薩</div>` : ""}
     <div class="card-top"><div class="card-name"></div>
       ${c.priceNote ? `<div class="discount"></div>` : ""}</div>
     <p class="items"></p>
