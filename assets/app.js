@@ -66,7 +66,7 @@ const GROUPS = [
 const SORTS = [["金額低→高", "price"], ["金額高→低", "priceDesc"], ["代碼排序", "code"]];
 const PAGE = 60;
 
-const state = { q: "", sel: {}, sort: "price", dedupe: true, shown: PAGE };
+const state = { q: "", sel: {}, sort: "price", dedupe: true, shown: PAGE, quick: null };
 for (const g of GROUPS) state.sel[g.id] = new Set();
 let ALL = [];
 
@@ -79,6 +79,82 @@ const TAIPEI_WEEKDAY = new Intl.DateTimeFormat("en-US", {
 const IS_WEEKDAY = !["Sat", "Sun"].includes(TAIPEI_WEEKDAY);
 const isFeatured = (c) => IS_WEEKDAY && c.price === 199 &&
   c.restrictions.includes("平日限定") && /比薩|披薩/.test(hay(c));
+
+// 快速組合（2026-12-30）：大披=大比薩13吋、小披=中比薩9吋/芝心小10吋、個人=6吋；
+// 剛好模式，沒寫到的尺寸不限。折扣王=售價/官網標註價值<=0.30。
+const CN={'一':1,'二':2,'兩':2,'三':3,'四':4};
+function cleanText(t){
+  t=t.split(/\(因比|（因比|\*外送服務|外送服務為限區|實際供應以門市|必勝客保有|！第一個|!第一個/)[0];
+  return t.replace(/[\(（][^\)）]*[\)）]/g,'');
+}
+const EVENT_RE=/(?:(\d+|一|二|兩|三|四)\s*個\s*)?(?:(13|10|9|6)\s*吋[^，。+=/：:]{0,22}?比薩|(個人[^，。+=/：:]{0,10}?比薩)|(?:鬆厚|芝心|薄脆)?([大小])(?:鬆厚|芝心|薄脆)?比薩)(?:\s*(\d+|一|二|兩|三|四)\s*個)?/g;
+function countText(t){
+  const c={big:0,small:0,personal:0};let m;EVENT_RE.lastIndex=0;
+  while((m=EVENT_RE.exec(t))){
+    const size=m[2]?({'13':'big','9':'small','10':'small','6':'personal'})[m[2]]
+      :m[3]?'personal':(m[4]==='大'?'big':'small');
+    const q=m[1]||m[5];
+    c[size]+=q?(isNaN(+q)?CN[q]:+q):1;
+  }
+  return c;
+}
+const ZONE_RE=/(?:[A-D]區|紅區|白區|藍區|黃區|綠區)/g;
+function parsePizza(c){
+  let t=cleanText(c.items||'');
+  const extra={big:0,small:0,personal:0};
+  const m=t.match(/享\s*(個人[^，。+=]{0,10}?比薩|大比薩|小比薩)\s*第2件/);
+  if(m){extra[m[1].startsWith('個人')?'personal':m[1].startsWith('大')?'big':'small']++;
+    t=t.slice(0,m.index)+t.slice(m.index+m[0].length);}
+  if(/買大送小/.test(t))return{big:1,small:1,personal:0};
+  if(/買大比薩送大比薩/.test(t))return{big:2,small:0,personal:0};
+  let idx=-1,zm;ZONE_RE.lastIndex=0;
+  while((zm=ZONE_RE.exec(t))){
+    const rest=t.slice(zm.index+zm[0].length,zm.index+zm[0].length+45);
+    if(/^\s*\+/.test(rest))continue;
+    EVENT_RE.lastIndex=0;
+    if(rest.startsWith(':')||rest.startsWith('：')||EVENT_RE.test(rest)){idx=zm.index;break;}
+  }
+  let total;
+  if(idx>0){
+    const hc=countText(t.slice(0,idx)),zc=countText(t.slice(idx));
+    const hs=hc.big+hc.small+hc.personal,zs=zc.big+zc.small+zc.personal;
+    if(hs>0&&hs===zs)total=hc;
+    else if(hs===0)total=zc;
+    else if(zs===0)total=hc;
+    else total={big:hc.big+zc.big,small:hc.small+zc.small,personal:hc.personal+zc.personal};
+  }else total=countText(t);
+  return{big:total.big+extra.big,small:total.small+extra.small,personal:total.personal+extra.personal};
+}
+function officialValue(c){
+  const ms=[...(c.items||'').matchAll(/(?:最高價值|最高市值|原價|市價)\s*(?:NT\$|\$)?\s*([\d,]+)/g)]
+    .map(m=>Number(m[1].replace(/,/g,''))).filter(v=>v>0);
+  return ms.length?Math.max(...ms):null;
+}
+const QUICK = [
+  { id: "big1", label: "🍕 1大披", name: "1大披", cond: { big: 1 } },
+  { id: "big1small1", label: "🍕 1大披1小披", name: "1大披1小披", cond: { big: 1, small: 1 } },
+  { id: "big2", label: "🍕 2大披", name: "2大披", cond: { big: 2 } },
+  { id: "small2", label: "🍕 2小披", name: "2小披", cond: { small: 2 } },
+  { id: "big3", label: "🍕 3大披", name: "3大披", cond: { big: 3 } },
+  { id: "personal1", label: "🍕 1個人", name: "1個人", cond: { personal: 1 } },
+  { id: "personal2", label: "🍕 2個人", name: "2個人", cond: { personal: 2 } },
+  { id: "discountKing", label: "👑 折扣王", name: "折扣王", discount: true },
+];
+function ensureParsed(c) {
+  if (!c.pz) {
+    c.pz = parsePizza(c);
+    c.officialValue = officialValue(c);
+    c.discountRatio = (c.officialValue && c.price != null)
+      ? c.price / c.officialValue : null;
+  }
+  return c;
+}
+function matchQuick(c, q) {
+  ensureParsed(c);
+  return q.discount
+    ? c.discountRatio != null && c.discountRatio <= 0.30
+    : Object.entries(q.cond).every(([k, v]) => c.pz[k] === v);
+}
 
 function dedupeKey(c) {
   return c.items.replace(/[\s　]/g, "") + "|" + c.price + "|" + c.channels.join(",");
@@ -107,6 +183,8 @@ function filtered() {
       ? list.filter((c) => !opts.some((o) => matchOpt(o, c)))
       : list.filter((c) => opts.some((o) => matchOpt(o, c)));
   }
+  const quickDef = QUICK.find((q) => q.id === state.quick);
+  if (quickDef) list = list.filter((c) => matchQuick(c, quickDef));
   const before = list.length;
   if (state.dedupe) list = deduped(list);
   const by = {
@@ -114,11 +192,15 @@ function filtered() {
     priceDesc: (a, b) => (b.price ?? -1) - (a.price ?? -1),
     code: (a, b) => a.code < b.code ? -1 : 1,
   }[state.sort];
-  return {
-    list: [...list].sort((a, b) =>
-      Number(isFeatured(b)) - Number(isFeatured(a)) || by(a, b)),
-    before,
-  };
+  // 折扣王強制依折數低到高；取消後回到使用者原本排序（平日199置頂優先）
+  const sorted = quickDef && quickDef.discount
+    ? [...list].sort((a, b) =>
+        (a.discountRatio - b.discountRatio) ||
+        ((a.price ?? 1e9) - (b.price ?? 1e9)) ||
+        (a.code < b.code ? -1 : 1))
+    : [...list].sort((a, b) =>
+        Number(isFeatured(b)) - Number(isFeatured(a)) || by(a, b));
+  return { list: sorted, before };
 }
 
 function chip(label, active, onClick, count, cls) {
@@ -129,7 +211,28 @@ function chip(label, active, onClick, count, cls) {
   return b;
 }
 
+function renderQuick() {
+  const box = $("#quickBtns"); if (!box) return;
+  box.innerHTML = "";
+  for (const q of QUICK) {
+    const n = deduped(ALL.filter((c) => matchQuick(c, q))).length;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "qbtn" + (state.quick === q.id ? " active" : "");
+    b.innerHTML = q.label + `<small>${n} 張</small>`;
+    b.onclick = () => {
+      state.quick = state.quick === q.id ? null : q.id;
+      state.shown = PAGE;
+      if (typeof gtag === "function")
+        gtag("event", "quick_combo_click", { combo: q.name, site: location.hostname });
+      render();
+    };
+    box.append(b);
+  }
+}
+
 function renderChips() {
+  renderQuick();
   const box = $("#filters"); box.innerHTML = "";
   for (const g of GROUPS) {
     const sec = document.createElement("section");
@@ -179,6 +282,8 @@ function card(c) {
     <div class="tags">${tags.map((t) => `<span class="tag">${t}</span>`).join("")}</div>
     <div class="price-row">
       ${c.price != null ? `<span class="price">$${c.price}${c.priceNote === "起" ? " 起" : ""}</span>` : ""}
+      ${state.quick === "discountKing" && c.discountRatio != null
+        ? `<span class="quick-discount">約 ${(c.discountRatio * 10).toFixed(1)} 折起（依官網最高價值 $${c.officialValue.toLocaleString()}）</span>` : ""}
     </div>
     <div class="code-row"><div class="code">${c.code}</div>
       <button class="copy-btn">複製代碼</button></div>
@@ -211,7 +316,7 @@ function render() {
   $("#dedupeInfo").textContent = state.dedupe && before !== list.length
     ? `（${before} → ${list.length} 張）` : "";
   $("#resultCount").textContent = `共找到 ${list.length} 張優惠券`;
-  const activeCount = (state.q ? 1 : 0) +
+  const activeCount = (state.q ? 1 : 0) + (state.quick ? 1 : 0) +
     Object.values(state.sel).reduce((a, set) => a + set.size, 0);
   const clear = $("#clearAll");
   clear.hidden = !activeCount;
@@ -262,7 +367,7 @@ async function init() {
     state.dedupe = e.target.checked; state.shown = PAGE; render();
   });
   $("#clearAll").onclick = () => {
-    Object.assign(state, { q: "", shown: PAGE });
+    Object.assign(state, { q: "", shown: PAGE, quick: null });
     for (const set of Object.values(state.sel)) set.clear();
     $("#searchInput").value = "";
     render();
@@ -271,7 +376,7 @@ async function init() {
   try {
     const res = await fetch("data/coupons.json");
     const data = await res.json();
-    ALL = data.coupons || [];
+    ALL = (data.coupons || []).map(ensureParsed);
     const d = new Date(data.updatedAt);
     $("#metaInfo").textContent =
       `目前共有 ${ALL.length} 張優惠券・更新於 ${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
