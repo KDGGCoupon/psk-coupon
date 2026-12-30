@@ -305,7 +305,7 @@ function card(c) {
       orderBtn.innerHTML = "代碼已複製，貼上即可 ✓<small>已複製 " + c.code + "，在官網優惠券頁貼上輸入</small>";
       orderBtn.classList.add("done");
     }
-    window.open("https://abzcoupon.com/track/clicks/5034/c627c2bc9b0622d8fa8cec23d62e9e44246b4bcd63b2a0f90260b10171401de3c021e7e5593c99616c?t=https%253A%252F%252Fwww.pizzahut.com.tw%252Fpromotions%252F%253Fmode%253DcpSch%2526type%253Dplu%2526ct%253D1", "_blank", "noopener");
+    window.open("/go/pizzahut", "_blank", "noopener");
   };
   return el;
 }
