@@ -138,7 +138,7 @@ const QUICK = [
   { id: "big3", label: "🍕 3大披", name: "3大披", cond: { big: 3 } },
   { id: "personal1", label: "🍕 1個人", name: "1個人", cond: { personal: 1 } },
   { id: "personal2", label: "🍕 2個人", name: "2個人", cond: { personal: 2 } },
-  { id: "discountKing", label: "👑 折扣王", name: "折扣王", discount: true },
+  { id: "cpKing", label: "👑 CP之王", name: "CP之王", cp: true },
 ];
 function ensureParsed(c) {
   if (!c.pz) {
@@ -149,10 +149,11 @@ function ensureParsed(c) {
   }
   return c;
 }
+const CP_CURATED=["16423","16696","16187","16395","16596","16431","16611","16193"];
 function matchQuick(c, q) {
   ensureParsed(c);
-  return q.discount
-    ? c.discountRatio != null && c.discountRatio <= 0.30
+  return q.cp
+    ? CP_CURATED.includes(c.code)
     : Object.entries(q.cond).every(([k, v]) => c.pz[k] === v);
 }
 
@@ -193,11 +194,8 @@ function filtered() {
     code: (a, b) => a.code < b.code ? -1 : 1,
   }[state.sort];
   // 折扣王強制依折數低到高；取消後回到使用者原本排序（平日199置頂優先）
-  const sorted = quickDef && quickDef.discount
-    ? [...list].sort((a, b) =>
-        (a.discountRatio - b.discountRatio) ||
-        ((a.price ?? 1e9) - (b.price ?? 1e9)) ||
-        (a.code < b.code ? -1 : 1))
+  const sorted = quickDef && quickDef.cp
+    ? [...list].sort((a, b) => CP_CURATED.indexOf(a.code) - CP_CURATED.indexOf(b.code))
     : [...list].sort((a, b) =>
         Number(isFeatured(b)) - Number(isFeatured(a)) || by(a, b));
   return { list: sorted, before };
