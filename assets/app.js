@@ -130,7 +130,14 @@ function officialValue(c){
     .map(m=>Number(m[1].replace(/,/g,''))).filter(v=>v>0);
   return ms.length?Math.max(...ms):null;
 }
+// 我的口袋名單：收藏存手機 localStorage，上限20
+const POCKET_KEY="psk_pocket";
+function pocketList(){try{const a=JSON.parse(localStorage.getItem(POCKET_KEY)||"[]");return Array.isArray(a)?a.slice(0,20):[];}catch{return[];}}
+function pocketSave(a){try{localStorage.setItem(POCKET_KEY,JSON.stringify(a.slice(0,20)));}catch{}}
+function pocketHas(code){return pocketList().includes(code);}
+function pocketToggle(code){let a=pocketList();if(a.includes(code))a=a.filter(x=>x!==code);else{a.unshift(code);a=a.slice(0,20);}pocketSave(a);return a;}
 const QUICK = [
+  { id: "pocket", label: "⭐ 我的口袋名單", name: "我的口袋名單", pocket: true },
   { id: "big1", label: "🍕 1大披", name: "1大披", cond: { big: 1 } },
   { id: "big1small1", label: "🍕 1大披1小披", name: "1大披1小披", cond: { big: 1, small: 1 } },
   { id: "big2", label: "🍕 2大披", name: "2大披", cond: { big: 2 } },
@@ -152,6 +159,7 @@ function ensureParsed(c) {
 const CP_CURATED=["16423","16696","16187","16395","16596","16431","16611","16193"];
 function matchQuick(c, q) {
   ensureParsed(c);
+  if (q.pocket) return pocketHas(c.code);
   return q.cp
     ? CP_CURATED.includes(c.code)
     : Object.entries(q.cond).every(([k, v]) => c.pz[k] === v);
@@ -194,7 +202,8 @@ function filtered() {
     code: (a, b) => a.code < b.code ? -1 : 1,
   }[state.sort];
   // 折扣王強制依折數低到高；取消後回到使用者原本排序（平日199置頂優先）
-  const sorted = quickDef && quickDef.cp
+  const sorted = quickDef && quickDef.pocket ? [...list].sort((a,b)=>pocketList().indexOf(a.code)-pocketList().indexOf(b.code))
+    : quickDef && quickDef.cp
     ? [...list].sort((a, b) => CP_CURATED.indexOf(a.code) - CP_CURATED.indexOf(b.code))
     : [...list].sort((a, b) =>
         Number(isFeatured(b)) - Number(isFeatured(a)) || by(a, b));
@@ -274,7 +283,7 @@ function card(c) {
   for (const r of c.restrictions) tags.push(r);
   el.innerHTML = `
     ${isFeatured(c) ? `<div class="featured-badge">🔥 平日 $199 大比薩</div>` : ""}
-    <div class="card-top"><div class="card-name"></div>
+    <div class="card-top"><div class="card-name"></div><button class="pocket-btn" type="button" aria-label="加入我的口袋名單">☆</button>
       ${c.priceNote ? `<div class="discount"></div>` : ""}</div>
     <p class="items"></p>
     <div class="tags">${tags.map((t) => `<span class="tag">${t}</span>`).join("")}</div>
@@ -289,6 +298,10 @@ function card(c) {
   el.querySelector(".card-name").textContent = c.name || c.code;
   el.querySelector(".items").textContent = c.items;
   if (c.priceNote) el.querySelector(".discount").textContent = c.priceNote;
+  const pocketBtn = el.querySelector(".pocket-btn");
+  const syncPocket = () => { const on = pocketHas(c.code); pocketBtn.textContent = on ? "★" : "☆"; pocketBtn.classList.toggle("on", on); pocketBtn.setAttribute("aria-label", on ? "從我的口袋名單移除" : "加入我的口袋名單"); };
+  syncPocket();
+  pocketBtn.onclick = () => { pocketToggle(c.code); if (state.quick === "pocket") render(); else { syncPocket(); renderQuick(); } };
   const copyBtn = el.querySelector(".copy-btn");
   copyBtn.onclick = async () => {
     if (await copyText(c.code)) {
@@ -322,7 +335,9 @@ function render() {
   const box = $("#cards"); box.innerHTML = "";
   for (const c of list.slice(0, state.shown)) box.append(card(c));
   $("#loadMore").hidden = list.length <= state.shown;
-  $("#emptyMsg").hidden = list.length > 0;
+  const emptyEl = $("#emptyMsg");
+  emptyEl.hidden = list.length > 0;
+  if (!list.length) emptyEl.textContent = state.quick === "pocket" ? "口袋名單還是空的，點券卡右上角的 ☆ 就能收藏，下次打開直接看。" : "找不到符合的優惠券，試著清除部分篩選。";
 }
 
 function initBanner() {

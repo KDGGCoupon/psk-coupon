@@ -89,3 +89,12 @@ footer{max-width:720px;margin:0 auto;padding:16px;color:var(--muted);font-size:1
 /* quick buttons equal size */
 .quick-btns{align-items:stretch}
 .qbtn{height:100%;min-height:64px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+/* 我的口袋名單＋留白收緊 */
+.pocket-btn{flex:none;border:0;background:transparent;font-size:26px;line-height:1;color:#bbb;cursor:pointer;padding:2px 4px}
+.pocket-btn.on{color:#f5a623}
+.card{padding:11px}
+.cards{gap:9px}
+main{padding:10px}
+.dedupe-row{padding:9px 12px;margin:6px 0}
+.chip{padding:6px 11px}
+.qbtn{padding:8px 5px}
