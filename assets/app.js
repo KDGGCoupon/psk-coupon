@@ -302,10 +302,10 @@ function card(c) {
   orderBtn.onclick = async () => {
     const ok = await copyText(c.code);
     if (ok) {
-      orderBtn.innerHTML = "代碼已複製，貼上即可 ✓<small>已複製 " + c.code + "，在官網優惠券頁貼上輸入</small>";
+      orderBtn.innerHTML = "直接開啟這張券 ✓<small>代碼 " + c.code + " 已複製備用</small>";
       orderBtn.classList.add("done");
     }
-    window.open("/go/pizzahut", "_blank", "noopener");
+    window.open("/go/pizzahut?c=" + encodeURIComponent(c.code), "_blank", "noopener");
   };
   return el;
 }
