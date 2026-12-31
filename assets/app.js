@@ -66,7 +66,9 @@ const GROUPS = [
 const SORTS = [["金額低→高", "price"], ["金額高→低", "priceDesc"], ["代碼排序", "code"]];
 const PAGE = 60;
 
-const state = { q: "", sel: {}, sort: "price", dedupe: true, shown: PAGE, quick: null };
+const DAYS = [["全部", null], ["平日可用", "weekday"], ["假日可用", "holiday"]];
+const state = { q: "", sel: {}, day: null, sort: "price", dedupe: true, shown: PAGE, quick: null };
+const openGroups = new Set(); // 收合展開狀態，重新渲染不跳回關閉
 for (const g of GROUPS) state.sel[g.id] = new Set();
 let ALL = [];
 
@@ -192,6 +194,8 @@ function filtered() {
       ? list.filter((c) => !opts.some((o) => matchOpt(o, c)))
       : list.filter((c) => opts.some((o) => matchOpt(o, c)));
   }
+  if (state.day === "holiday") list = list.filter((c) => !c.restrictions.includes("平日限定"));
+  if (state.day === "weekday") list = list.filter((c) => !c.restrictions.includes("假日限定"));
   const quickDef = QUICK.find((q) => q.id === state.quick);
   if (quickDef) list = list.filter((c) => matchQuick(c, quickDef));
   const before = list.length;
@@ -251,30 +255,61 @@ function renderQuick() {
 function renderChips() {
   renderQuick();
   const box = $("#filters"); box.innerHTML = "";
+  // 依 title 分組收合：1怎麼吃（含平日/假日）→2比薩→3小菜→4飲料→5型態→6價格→7排除
+  let cur = null, curBody = null, curBadge = null, curIds = [];
+  const flushBadge = () => {
+    if (!curBadge) return;
+    let n = curIds.reduce((a, id) => a + state.sel[id].size, 0);
+    if (curIds.includes("howChannel") && state.day) n += 1;
+    curBadge.hidden = !n; curBadge.textContent = n ? `已選 ${n}` : "";
+  };
   for (const g of GROUPS) {
-    const sec = document.createElement("section");
-    sec.className = "filter-group";
     if (g.title) {
-      const h = document.createElement("h2"); h.textContent = g.title; sec.append(h);
+      flushBadge();
+      cur = document.createElement("details");
+      cur.className = "filter-group collapsible";
+      cur.open = openGroups.has(g.title);
+      cur.addEventListener("toggle", () => cur.open ? openGroups.add(g.title) : openGroups.delete(g.title));
+      const sum = document.createElement("summary");
+      sum.textContent = g.title;
+      curBadge = document.createElement("span"); curBadge.className = "sel-badge"; curBadge.hidden = true;
+      sum.append(curBadge); cur.append(sum);
+      curBody = document.createElement("div"); cur.append(curBody);
+      curIds = [];
+      box.append(cur);
+      if (g.id === "howChannel") {
+        const p = document.createElement("p"); p.className = "filter-sub"; p.textContent = "平日・假日"; curBody.append(p);
+        const dc = document.createElement("div"); dc.className = "chips";
+        for (const [label, val] of DAYS) {
+          const n = val === "holiday" ? ALL.filter((c) => !c.restrictions.includes("平日限定")).length
+            : val === "weekday" ? ALL.length : null;
+          dc.append(chip(label, state.day === val, () => state.day = val, n));
+        }
+        curBody.append(dc);
+      }
     }
+    curIds.push(g.id);
     if (g.sub) {
-      const p = document.createElement("p"); p.className = "filter-sub"; p.textContent = g.sub; sec.append(p);
+      const p = document.createElement("p"); p.className = "filter-sub"; p.textContent = g.sub; curBody.append(p);
     }
     const chips = document.createElement("div"); chips.className = "chips";
     for (const opt of g.options) {
       const n = ALL.filter((c) => matchOpt(opt, c)).length;
-      if (!n) continue; // 無資料品項自動隱藏
+      if (!n) continue;
       chips.append(chip(opt[0], state.sel[g.id].has(opt[0]), () => {
         const sel = state.sel[g.id];
         if (sel.has(opt[0])) sel.delete(opt[0]);
         else { if (g.single) sel.clear(); sel.add(opt[0]); }
       }, n, g.exclude ? "exclude" : ""));
     }
-    if (chips.children.length) { sec.append(chips); box.append(sec); }
+    if (chips.children.length) curBody.append(chips);
   }
+  flushBadge();
   const sc = $("#sortChips"); sc.innerHTML = "";
   for (const [label, val] of SORTS)
     sc.append(chip(label, state.sort === val, () => state.sort = val));
+  const sb = $("#sortBadge");
+  if (sb) { const n = state.sort !== "price" ? 1 : 0; sb.hidden = !n; sb.textContent = n ? "已選 1" : ""; }
 }
 
 async function copyText(t) {
@@ -337,7 +372,7 @@ function render() {
   $("#dedupeInfo").textContent = state.dedupe && before !== list.length
     ? `（${before} → ${list.length} 張）` : "";
   $("#resultCount").textContent = `共找到 ${list.length} 張優惠券`;
-  const activeCount = (state.q ? 1 : 0) + (state.quick ? 1 : 0) +
+  const activeCount = (state.q ? 1 : 0) + (state.quick ? 1 : 0) + (state.day ? 1 : 0) +
     Object.values(state.sel).reduce((a, set) => a + set.size, 0);
   const clear = $("#clearAll");
   clear.hidden = !activeCount;
@@ -390,7 +425,7 @@ async function init() {
     state.dedupe = e.target.checked; state.shown = PAGE; render();
   });
   $("#clearAll").onclick = () => {
-    Object.assign(state, { q: "", shown: PAGE, quick: null });
+    Object.assign(state, { q: "", shown: PAGE, quick: null, day: null, sort: "price" });
     for (const set of Object.values(state.sel)) set.clear();
     $("#searchInput").value = "";
     render();
@@ -399,7 +434,7 @@ async function init() {
   try {
     const res = await fetch("data/coupons.json");
     const data = await res.json();
-    const EXPIRED_CODES = new Set(["16430","16349","16432","16184","16185","16186"]); // LINE購物至2026/12/30，Cue查證已過期下架
+    const EXPIRED_CODES = new Set(["16430","16431","16432","16184","16185","16186"]); // LINE購物至2026/12/30，Cue查證已過期下架
     ALL = (data.coupons || []).filter((c) => !EXPIRED_CODES.has(String(c.code))).map(ensureParsed);
     const d = new Date(data.updatedAt);
     $("#metaInfo").textContent =

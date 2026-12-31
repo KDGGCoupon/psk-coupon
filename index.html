@@ -128,10 +128,10 @@ overlay.querySelector('#favShare').addEventListener('click',function(){trackFav(
 
   <div id="filters"></div>
 
-  <section class="filter-group">
-    <h2>排序</h2>
+  <details class="filter-group collapsible" id="sortGroup">
+    <summary>↕️ 排序<span class="sel-badge" id="sortBadge" hidden></span></summary>
     <div class="chips" id="sortChips"></div>
-  </section>
+  </details>
 
   <div class="result-row">
     <span id="resultCount"></span>
