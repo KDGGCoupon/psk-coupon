@@ -72,6 +72,11 @@ const openGroups = new Set(["1. 怎麼吃", "2. 比薩種類"]); // 前兩區預
 for (const g of GROUPS) state.sel[g.id] = new Set();
 let ALL = [];
 
+// 官網券內文仍有舊外送門檻；現行規則為實付滿 $3,000 免外送費，未滿收 $49。
+const fixDeliveryText = (t) => (t || "").replace(
+  /購買商品實際付款金額滿\$399，外送服務一律免費；購買商品實際付款金額未滿\$399，酌收官網定價外送服務費用/g,
+  "購買商品實際付款金額滿$3,000，外送服務一律免費；購買商品實際付款金額未滿$3,000，酌收$49外送服務費用"
+);
 const hay = (c) => c.name + " " + c.items;
 // 內文開頭只寫「外帶」卻標可外送：通路待確認，不進外送篩選
 const channelUncertain = (c) => /^外帶(?![/／・、或及和])/.test((c.items || "").trim()) && c.channels.includes("delivery");
@@ -436,7 +441,8 @@ async function init() {
     const res = await fetch("data/coupons.json");
     const data = await res.json();
     const EXPIRED_CODES = new Set(["16430","16431","16432","16184","16185","16186"]); // LINE購物至2026/12/30，Cue查證已過期下架
-    ALL = (data.coupons || []).filter((c) => !EXPIRED_CODES.has(String(c.code))).map(ensureParsed);
+    ALL = (data.coupons || []).filter((c) => !EXPIRED_CODES.has(String(c.code)))
+      .map((c) => { c.items = fixDeliveryText(c.items); return ensureParsed(c); });
     const d = new Date(data.updatedAt);
     $("#metaInfo").textContent =
       `目前共有 ${ALL.length} 張優惠券・更新於 ${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;

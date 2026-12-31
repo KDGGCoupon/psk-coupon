@@ -26,7 +26,7 @@ import urllib.parse
 import urllib.request
 import http.cookiejar
 import random
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -47,15 +47,19 @@ _opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(_cookie
 KNOWN_RANGES = [(16000, 17000), (92000, 95000)]
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "data" / "coupons.json"
+# 進度檔：掃描/明細中斷（逾時、被終止）時保留，下一輪只補沒抓完的，
+# 不必從頭重掃 5,000 組。成功寫出 coupons.json 後刪除。
+CHECKPOINT = ROOT / "data" / ".fetch-checkpoint.json"
+CHECKPOINT_MAX_AGE = timedelta(hours=12)
 TZ = timezone(timedelta(hours=8))
 
 
-def fetch(url, data=None, retries=5):
+def fetch(url, data=None, retries=5, timeout=30):
     for attempt in range(retries):
         req = urllib.request.Request(url, data=data, headers=HEADERS)
         try:
             time.sleep(random.uniform(0.05, 0.35))
-            with _opener.open(req, timeout=30) as resp:
+            with _opener.open(req, timeout=timeout) as resp:
                 return resp.read().decode("utf-8", "replace")
         except urllib.error.HTTPError as e:
             if e.code in (429, 500, 502, 503, 504) and attempt < retries - 1:
@@ -158,6 +162,13 @@ def parse_detail(code, page):
         if dm:
             price_note = dm.group(1)
 
+    # 官網券內文仍有舊外送門檻；現行規則為實付滿 $3,000 免外送費，未滿收 $49。
+    items = items.replace(
+        "購買商品實際付款金額滿$399，外送服務一律免費；"
+        "購買商品實際付款金額未滿$399，酌收官網定價外送服務費用",
+        "購買商品實際付款金額滿$3,000，外送服務一律免費；"
+        "購買商品實際付款金額未滿$3,000，酌收$49外送服務費用",
+    )
     text_all = name + " " + items + " " + " ".join(lines[:12])
     channels = []
     if "外帶" in text_all:
@@ -187,10 +198,46 @@ def parse_detail(code, page):
 
 
 def detail(code):
-    page = fetch(f"{BASE}/order/?mode=step_2&type_id=1025&cno={code}")
+    # 明細頁失敗就先跳過（有進度檔可下一輪補），不要一張卡住整批：
+    # 重試次數與逾時都比驗證代碼短。
+    page = fetch(f"{BASE}/order/?mode=step_2&type_id=1025&cno={code}",
+                 retries=3, timeout=20)
     if not page:
         return None
     return parse_detail(code, page)
+
+
+def save_checkpoint(listed, valid_codes, details):
+    CHECKPOINT.parent.mkdir(parents=True, exist_ok=True)
+    tmp = CHECKPOINT.with_suffix(".tmp")
+    tmp.write_text(json.dumps({
+        "savedAt": datetime.now(TZ).isoformat(timespec="seconds"),
+        "listed": sorted(listed),
+        "valid": sorted(valid_codes),
+        "details": details,
+    }, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(CHECKPOINT)
+
+
+def load_checkpoint():
+    """回傳未過期的進度檔內容，沒有或過期回 None。"""
+    try:
+        data = json.loads(CHECKPOINT.read_text(encoding="utf-8"))
+        saved = datetime.fromisoformat(data["savedAt"])
+    except Exception:
+        return None
+    if datetime.now(TZ) - saved > CHECKPOINT_MAX_AGE or not data.get("valid"):
+        return None
+    return data
+
+
+def old_details():
+    """上一版 coupons.json 的明細，明細頁暫時抓不到時墊底（線上本來就顯示這版）。"""
+    try:
+        data = json.loads(OUT.read_text(encoding="utf-8"))
+        return {c["code"]: c for c in data.get("coupons", [])}
+    except Exception:
+        return {}
 
 
 def main():
@@ -199,41 +246,76 @@ def main():
     listed = listed_codes()
     print(f"官網上架代碼 {len(listed)} 組: {sorted(listed)}", flush=True)
 
-    known = set()
-    for lo, hi in KNOWN_RANGES:
-        known.update(range(lo, hi))
-    sample = [c for c in range(10000, 100000, 100) if c not in known]
-    print(f"抽樣 {len(sample)} 組探測新熱區…", flush=True)
-    hits = scan(sample)
-    extra_ranges = set()
-    for code in hits:
-        lo = code // 1000 * 1000
-        if not any(a <= code < b for a, b in KNOWN_RANGES):
-            extra_ranges.add((lo, lo + 1000))
-    codes = set(known)
-    for lo, hi in extra_ranges:
-        codes.update(range(lo, hi))
-    print(f"全掃 {len(codes)} 組（額外熱區 {sorted(extra_ranges)}）…", flush=True)
-    valid = scan(sorted(codes))
-    valid.update(hits)
-    for c in listed:
-        if int(c) not in valid:
-            code, result = check_code(int(c))
-            if result:
-                valid[code] = result
-    print(f"有效代碼 {len(valid)} 組，抓明細中…", flush=True)
+    checkpoint = load_checkpoint()
+    if checkpoint:
+        valid_codes = [int(c) for c in checkpoint["valid"]]
+        details = dict(checkpoint.get("details") or {})
+        print(f"接續上次進度：有效代碼 {len(valid_codes)} 組、"
+              f"明細已抓 {len(details)} 張，只補剩下的…", flush=True)
+    else:
+        known = set()
+        for lo, hi in KNOWN_RANGES:
+            known.update(range(lo, hi))
+        sample = [c for c in range(10000, 100000, 100) if c not in known]
+        print(f"抽樣 {len(sample)} 組探測新熱區…", flush=True)
+        hits = scan(sample)
+        extra_ranges = set()
+        for code in hits:
+            lo = code // 1000 * 1000
+            if not any(a <= code < b for a, b in KNOWN_RANGES):
+                extra_ranges.add((lo, lo + 1000))
+        codes = set(known)
+        for lo, hi in extra_ranges:
+            codes.update(range(lo, hi))
+        print(f"全掃 {len(codes)} 組（額外熱區 {sorted(extra_ranges)}）…", flush=True)
+        valid = scan(sorted(codes))
+        valid.update(hits)
+        for c in listed:
+            if int(c) not in valid:
+                code, result = check_code(int(c))
+                if result:
+                    valid[code] = result
+        valid_codes = sorted(valid)
+        details = {}
+        # 掃描一完成就存進度，之後抓明細中斷也不必重掃
+        save_checkpoint(listed, valid_codes, details)
+    print(f"有效代碼 {len(valid_codes)} 組，抓明細中…", flush=True)
 
-    coupons = []
+    missing = [c for c in valid_codes if str(c) not in details]
+    done_since_save = 0
     with ThreadPoolExecutor(CONCURRENCY) as ex:
-        for item in ex.map(detail, sorted(valid)):
+        futures = {ex.submit(detail, c): c for c in missing}
+        for fut in as_completed(futures):
+            item = fut.result()
             if item:
-                item["listed"] = item["code"] in listed
-                coupons.append(item)
-    coupons.sort(key=lambda c: (c["price"] is None, c["price"] or 0, c["code"]))
-    print(f"明細完成 {len(coupons)} 張，耗時 {time.time()-t0:.0f}s", flush=True)
+                details[item["code"]] = item
+                done_since_save += 1
+                if done_since_save >= 25:
+                    save_checkpoint(listed, valid_codes, details)
+                    done_since_save = 0
+    save_checkpoint(listed, valid_codes, details)
 
-    if len(coupons) < 20:
-        print("結果異常（<20 張），不覆寫舊資料", file=sys.stderr)
+    # 明細頁暫時抓不到、但上一版有的代碼，用上一版明細墊底；
+    # 全新代碼沒抓到明細就不硬湊，留進度檔下一輪補。
+    fallback = old_details()
+    coupons, used_fallback = [], 0
+    for code in valid_codes:
+        item = details.get(str(code))
+        if item is None and str(code) in fallback:
+            item = dict(fallback[str(code)])
+            used_fallback += 1
+        if item:
+            item = dict(item)
+            item["listed"] = item["code"] in listed
+            coupons.append(item)
+    coupons.sort(key=lambda c: (c["price"] is None, c["price"] or 0, c["code"]))
+    print(f"明細完成 {len(coupons)}/{len(valid_codes)} 張"
+          f"（上一版墊底 {used_fallback} 張），耗時 {time.time()-t0:.0f}s", flush=True)
+
+    # 明細沒抓齊不覆寫：寧可線上維持上一版，也不要推一份缺很多張的資料。
+    if len(coupons) < 300 or len(coupons) < len(valid_codes) * 0.9:
+        print(f"明細未抓齊（{len(coupons)}/{len(valid_codes)}），"
+              "不覆寫舊資料，進度保留下一輪補", file=sys.stderr)
         return 1
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps({
@@ -241,6 +323,7 @@ def main():
         "count": len(coupons),
         "coupons": coupons,
     }, ensure_ascii=False, indent=1), encoding="utf-8")
+    CHECKPOINT.unlink(missing_ok=True)
     print(f"已寫入 {OUT}")
     return 0
 
