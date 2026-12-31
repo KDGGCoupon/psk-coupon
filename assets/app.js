@@ -15,7 +15,7 @@ const DRINK_RE = /可樂|七喜|汽水|飲料|紅茶|綠茶|雪碧|百事/;
 const GROUPS = [
   { id: "howChannel", title: "1. 怎麼吃", sub: "通路", options: [
     ["外帶", (c) => c.channels.includes("pickup")],
-    ["外送", (c) => c.channels.includes("delivery")],
+    ["外送", (c) => c.channels.includes("delivery") && !channelUncertain(c)],
     ["APP專屬", (c) => c.channels.includes("app") || c.restrictions.includes("APP專屬")],
   ]},
   { id: "howLimit", sub: "時段・上架", options: [
@@ -73,6 +73,8 @@ for (const g of GROUPS) state.sel[g.id] = new Set();
 let ALL = [];
 
 const hay = (c) => c.name + " " + c.items;
+// 內文開頭只寫「外帶」卻標可外送：通路待確認，不進外送篩選
+const channelUncertain = (c) => /^外帶(?![/／・、或及和])/.test((c.items || "").trim()) && c.channels.includes("delivery");
 const matchOpt = (opt, c) => opt[1] instanceof RegExp ? opt[1].test(hay(c)) : opt[1](c);
 // 站長規則（2026-12-28）：平日若有 199 元披薩，置頂放大。
 const TAIPEI_WEEKDAY = new Intl.DateTimeFormat("en-US", {
@@ -286,6 +288,9 @@ function renderChips() {
           dc.append(chip(label, state.day === val, () => state.day = val, n));
         }
         curBody.append(dc);
+        const dn = document.createElement("p"); dn.className = "delivery-note";
+        dn.textContent = "🛵 必勝客外送：實付滿 $3,000 免外送費，未滿收 $49（以官網結帳為準）。標「通路待確認」的券內文寫外帶、能否外送未確認，不會出現在外送篩選。";
+        curBody.append(dn);
       }
     }
     curIds.push(g.id);
@@ -322,22 +327,24 @@ function card(c) {
   el.className = "card" + (isFeatured(c) ? " featured" : "");
   const tags = [];
   if (c.listed) tags.push("官網上架");
-  if (c.channels.includes("pickup") && c.channels.includes("delivery")) tags.push("外帶・外送");
+  if (channelUncertain(c)) tags.push("⚠️ 通路待確認");
+  else if (c.channels.includes("pickup") && c.channels.includes("delivery")) tags.push("外帶・外送");
   else if (c.channels.includes("pickup")) tags.push("外帶");
   else if (c.channels.includes("delivery")) tags.push("外送");
   for (const r of c.restrictions) tags.push(r);
   el.innerHTML = `
     ${isFeatured(c) ? `<div class="featured-badge">🔥 平日 $199 大比薩</div>` : ""}
     <div class="price-row price-first">
-      ${c.price != null ? `<span class="price">$${c.price}${c.priceNote === "起" ? " 起" : ""}</span>` : ""}
+      ${c.price != null ? `<span class="price">$${c.price}${c.priceNote === "起" ? " 起" : ""}</span>` : `<span class="price-varies">價格依所選商品而定</span>`}
       ${c.priceNote && c.priceNote !== "起" ? `<span class="discount"></span>` : ""}
       ${state.quick === "discountKing" && c.discountRatio != null
         ? `<span class="quick-discount">約 ${(c.discountRatio * 10).toFixed(1)} 折起（依官網最高價值 $${c.officialValue.toLocaleString()}）</span>` : ""}
       <button class="pocket-btn" type="button" aria-label="加入我的口袋名單">☆</button>
     </div>
+    <div class="dates-row muted">📅 效期未提供（以官網為準）</div>
     <div class="card-name"></div>
     <p class="items"></p>
-    <div class="tags">${tags.map((t) => `<span class="tag">${t}</span>`).join("")}</div>
+    <div class="tags">${tags.map((t) => `<span class="tag${t.includes("待確認") ? " warn" : ""}">${t}</span>`).join("")}</div>
     <div class="code-row"><div class="code">${c.code}</div></div>
     <button class="order-btn">複製代碼並前往點餐 ↗<small>直接開啟這張券，代碼同時複製備用</small></button>`;
   el.querySelector(".card-name").textContent = c.name || c.code; el.querySelector(".card-name").title = c.name || c.code;
@@ -372,7 +379,7 @@ function render() {
   clear.textContent = "清除全部" + (activeCount ? `（${activeCount}）` : "");
   const box = $("#cards"); box.innerHTML = "";
   for (const c of list.slice(0, state.shown)) box.append(card(c));
-  $("#loadMore").hidden = list.length <= state.shown;
+  $("#loadMore").hidden = !list.length || list.length <= state.shown;
   const emptyEl = $("#emptyMsg");
   emptyEl.hidden = list.length > 0;
   if (!list.length) emptyEl.textContent = state.quick === "pocket" ? "口袋名單還是空的，點券卡右上角的 ☆ 就能收藏，下次打開直接看。" : "找不到符合的優惠券，試著清除部分篩選。";
