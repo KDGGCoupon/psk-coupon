@@ -138,6 +138,7 @@ function pocketHas(code){return pocketList().includes(code);}
 function pocketToggle(code){let a=pocketList();if(a.includes(code))a=a.filter(x=>x!==code);else{a.unshift(code);a=a.slice(0,20);}pocketSave(a);return a;}
 const QUICK = [
   { id: "pocket", label: "⭐ 我的口袋名單", name: "我的口袋名單", pocket: true },
+  { id: "cpKing", label: "👑 CP之王", name: "CP之王", cp: true },
   { id: "big1", label: "🍕 1大披", name: "1大披", cond: { big: 1 } },
   { id: "big1small1", label: "🍕 1大披1小披", name: "1大披1小披", cond: { big: 1, small: 1 } },
   { id: "big2", label: "🍕 2大披", name: "2大披", cond: { big: 2 } },
@@ -145,7 +146,6 @@ const QUICK = [
   { id: "big3", label: "🍕 3大披", name: "3大披", cond: { big: 3 } },
   { id: "personal1", label: "🍕 1個人", name: "1個人", cond: { personal: 1 } },
   { id: "personal2", label: "🍕 2個人", name: "2個人", cond: { personal: 2 } },
-  { id: "cpKing", label: "👑 CP之王", name: "CP之王", cp: true },
 ];
 function ensureParsed(c) {
   if (!c.pz) {
