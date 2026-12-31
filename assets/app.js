@@ -68,7 +68,7 @@ const PAGE = 60;
 
 const DAYS = [["全部", null], ["平日可用", "weekday"], ["假日可用", "holiday"]];
 const state = { q: "", sel: {}, day: null, sort: "price", dedupe: true, shown: PAGE, quick: null };
-const openGroups = new Set(); // 收合展開狀態，重新渲染不跳回關閉
+const openGroups = new Set(["1. 怎麼吃", "2. 比薩種類"]); // 前兩區預設展開，其餘收合；重新渲染不跳回關閉
 for (const g of GROUPS) state.sel[g.id] = new Set();
 let ALL = [];
 
