@@ -346,7 +346,7 @@ function card(c) {
     <p class="items"></p>
     <div class="tags">${tags.map((t) => `<span class="tag${t.includes("待確認") ? " warn" : ""}">${t}</span>`).join("")}</div>
     <div class="code-row"><div class="code">${c.code}</div></div>
-    <button class="order-btn">複製代碼並前往點餐 ↗<small>直接開啟這張券，代碼同時複製備用</small></button>`;
+    <button class="order-btn">複製代碼並前往點餐 ↗</button>`;
   el.querySelector(".card-name").textContent = c.name || c.code; el.querySelector(".card-name").title = c.name || c.code;
   el.querySelector(".items").textContent = c.items;
   if (c.priceNote && c.priceNote !== "起") el.querySelector(".discount").textContent = c.priceNote;
