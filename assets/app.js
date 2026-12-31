@@ -156,7 +156,7 @@ function ensureParsed(c) {
   }
   return c;
 }
-const CP_CURATED=["16423","16696","16187","16395","16596","16431","16611","16193"];
+const CP_CURATED=["16423","16696","16187","16395","16596","16349","16611","16193"];
 function matchQuick(c, q) {
   ensureParsed(c);
   if (q.pocket) return pocketHas(c.code);
@@ -399,7 +399,8 @@ async function init() {
   try {
     const res = await fetch("data/coupons.json");
     const data = await res.json();
-    ALL = (data.coupons || []).map(ensureParsed);
+    const EXPIRED_CODES = new Set(["16430","16349","16432","16184","16185","16186"]); // LINE購物至2026/12/30，Cue查證已過期下架
+    ALL = (data.coupons || []).filter((c) => !EXPIRED_CODES.has(String(c.code))).map(ensureParsed);
     const d = new Date(data.updatedAt);
     $("#metaInfo").textContent =
       `目前共有 ${ALL.length} 張優惠券・更新於 ${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
