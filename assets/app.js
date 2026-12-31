@@ -160,7 +160,7 @@ function ensureParsed(c) {
   }
   return c;
 }
-const CP_CURATED=["16423","16696","16187","16395","16596","16349","16611","16193"];
+const CP_CURATED=["94199","16423","16696","16187","16395","16596","16349","16611","16193"]; // 94199 平日 $199 大比薩，CP之王第一名，僅平日使用
 function matchQuick(c, q) {
   ensureParsed(c);
   if (q.pocket) return pocketHas(c.code);
@@ -332,8 +332,9 @@ function card(c) {
   else if (c.channels.includes("pickup")) tags.push("外帶");
   else if (c.channels.includes("delivery")) tags.push("外送");
   for (const r of c.restrictions) tags.push(r);
+  const isCpWeekday199 = state.quick === "cpKing" && c.code === "94199";
   el.innerHTML = `
-    ${isFeatured(c) ? `<div class="featured-badge">🔥 平日 $199 大比薩</div>` : ""}
+    ${isCpWeekday199 ? `<div class="featured-badge">👑 CP之王・平日使用</div>` : isFeatured(c) ? `<div class="featured-badge">🔥 平日 $199 大比薩</div>` : ""}
     <div class="price-row price-first">
       ${c.price != null ? `<span class="price">$${c.price}${c.priceNote === "起" ? " 起" : ""}</span>` : `<span class="price-varies">價格依所選商品而定</span>`}
       ${c.priceNote && c.priceNote !== "起" ? `<span class="discount"></span>` : ""}
@@ -341,7 +342,7 @@ function card(c) {
         ? `<span class="quick-discount">約 ${(c.discountRatio * 10).toFixed(1)} 折起（依官網最高價值 $${c.officialValue.toLocaleString()}）</span>` : ""}
       <button class="pocket-btn" type="button" aria-label="加入我的口袋名單">☆</button>
     </div>
-    <div class="dates-row muted">📅 效期未提供（以官網為準）</div>
+    <div class="dates-row muted">📅 效期未提供（以官網為準）${isCpWeekday199 ? "・⚠️ 平日使用，週末不適用" : ""}</div>
     <div class="card-name"></div>
     <p class="items"></p>
     <div class="tags">${tags.map((t) => `<span class="tag${t.includes("待確認") ? " warn" : ""}">${t}</span>`).join("")}</div>
