@@ -52,6 +52,7 @@ OUT = ROOT / "data" / "coupons.json"
 CHECKPOINT = ROOT / "data" / ".fetch-checkpoint.json"
 CHECKPOINT_MAX_AGE = timedelta(hours=12)
 TZ = timezone(timedelta(hours=8))
+EXPIRED_CODES = {"16430", "16431", "16432", "16184", "16185", "16186"}
 
 
 def fetch(url, data=None, retries=5, timeout=30):
@@ -169,6 +170,8 @@ def parse_detail(code, page):
         "購買商品實際付款金額滿$3,000，外送服務一律免費；"
         "購買商品實際付款金額未滿$3,000，酌收$49外送服務費用",
     )
+    items = re.sub(r"\{([^{}]*)\}", r"(\1)", items).replace("{}", "").replace("()", "")
+    items = items.replace("=}", "=").replace("}", "").replace("{", "")
     text_all = name + " " + items + " " + " ".join(lines[:12])
     channels = []
     if "外帶" in text_all:
@@ -186,6 +189,8 @@ def parse_detail(code, page):
             channels.append("app")
     if "週末" in text_all or "假日" in text_all:
         restrictions.append("假日適用")
+    if not channels:
+        restrictions.append("通路待確認")
     return {
         "code": str(code),
         "name": name,
@@ -300,6 +305,8 @@ def main():
     fallback = old_details()
     coupons, used_fallback = [], 0
     for code in valid_codes:
+        if str(code) in EXPIRED_CODES:
+            continue
         item = details.get(str(code))
         if item is None and str(code) in fallback:
             item = dict(fallback[str(code)])

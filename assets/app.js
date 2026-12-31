@@ -332,7 +332,7 @@ function card(c) {
   el.className = "card" + (isFeatured(c) ? " featured" : "");
   const tags = [];
   if (c.listed) tags.push("官網上架");
-  if (channelUncertain(c)) tags.push("⚠️ 通路待確認");
+  if (channelUncertain(c) || !c.channels.length) tags.push("⚠️ 通路待確認");
   else if (c.channels.includes("pickup") && c.channels.includes("delivery")) tags.push("外帶・外送");
   else if (c.channels.includes("pickup")) tags.push("外帶");
   else if (c.channels.includes("delivery")) tags.push("外送");
