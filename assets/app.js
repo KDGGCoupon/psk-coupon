@@ -438,7 +438,7 @@ async function init() {
   };
   $("#loadMore").onclick = () => { state.shown += PAGE; render(); };
   try {
-    const res = await fetch("data/coupons.json");
+    const res = await fetch("data/coupons.json",{cache:"no-cache"});
     const data = await res.json();
     const EXPIRED_CODES = new Set(["16430","16431","16432","16184","16185","16186"]); // LINE購物至2026/12/30，Cue查證已過期下架
     ALL = (data.coupons || []).filter((c) => !EXPIRED_CODES.has(String(c.code)))
