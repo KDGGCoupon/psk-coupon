@@ -406,8 +406,8 @@ function renderQuick() {
     const n = deduped(ALL.filter((c) => matchQuick(c, q))).length;
     const b = document.createElement("button");
     b.type = "button";
-    b.className = "qbtn" + (q.pocket ? " pocket-qbtn" : "") + (state.quick === q.id ? " active" : "");
-    b.innerHTML = q.label + `<small>${n} 張</small>`;
+    b.className = "qbtn" + (q.pocket ? " pocket-qbtn" : "") + (q.id === "big1small1" ? " long" : "") + (state.quick === q.id ? " active" : "");
+    b.innerHTML = `<span class="q-label">${q.label}</span><small>${n} 張</small>`;
     b.onclick = () => {
       state.quick = state.quick === q.id ? null : q.id;
       state.shown = PAGE;
@@ -417,6 +417,20 @@ function renderQuick() {
     };
     if (q.pocket) pocketRow.classList.toggle("compact", n === 0);
     (q.pocket ? pocketRow : box).append(b);
+  }
+  // 存篩選後補齊快速組合末列缺格（4 欄）：加寬「存目前篩選」湊滿整列
+  const saveBtn = box.querySelector(".save-filter-btn");
+  if (saveBtn) {
+    const quickCount = box.querySelectorAll(":scope > .qbtn:not(.save-filter-btn)").length;
+    const cells = 2 + box.querySelectorAll(".saved-cell").length * 2 + quickCount;
+    const rem = cells % 4;
+    if (rem) {
+      saveBtn.style.gridColumn = "span " + Math.min(4, 2 + (4 - rem));
+      if (rem === 1) {
+        const last = box.querySelector(":scope > .qbtn:last-child");
+        if (last) last.style.gridColumn = "span 2";
+      }
+    }
   }
 }
 
@@ -557,16 +571,12 @@ function detailEl(c) {
 }
 function shareCouponText(c) {
   const price = c.price != null ? "$" + c.price + (c.priceNote === "起" ? " 起" : "") : "價格依所選商品而定";
-  const parts = [
+  const title = (c.name || "").replace(/\s+/g, " ").trim();
+  return [
     `PSK 必省客｜必勝客優惠代碼 ${c.code}`,
-    `${price}・${c.name || ""}`,
-    "內容：" + formatDetail(c.items).lines.map((ln) =>
-      ln.title + (ln.single ? "：" + ln.single : "") +
-      (ln.options.length ? "：" + ln.options.join("或") : "")).join("＋"),
-  ];
-  if (c.endDate) parts.push("效期至 " + c.endDate);
-  parts.push("https://psk.kdggcoupon.com/?q=" + encodeURIComponent(c.code));
-  return parts.join("\n");
+    title ? `${price}・${title}` : price,
+    "https://psk.kdggcoupon.com/?q=" + encodeURIComponent(c.code),
+  ].join("\n");
 }
 
 function card(c) {
