@@ -6652,6 +6652,15 @@ const REDIRECTS_301 = {
 // 效期/價格無資料時明確標未提供，不推測（官網接口目前不給效期）。
 const SSR_EXPIRED_CODES = new Set(["16430","16431","16432","16184","16185","16186"]);
 const SSR_CP_CURATED = ["94199","16423","16696","16187","16395","16596","16349","16611","16193"];
+function ssrDisplayName(c) {
+  const name = String((c && c.name) || "").replace(/\s+/g, " ").trim();
+  const code = String((c && c.code) || "");
+  if (code && name.startsWith(code)) {
+    const rest = name.slice(code.length).replace(/^[\s\-–—:：・]+/, "").trim();
+    if (rest) return rest;
+  }
+  return name || code;
+}
 function ssrEsc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (ch) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
 }
@@ -6685,12 +6694,15 @@ function ssrSummaryHtml(data) {
   const picked = ssrSelect(data.coupons);
   if (!picked.length) return "";
   const checked = String(data.updatedAt || "").slice(0, 10);
+  const checkedM = checked.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const checkedLabel = checkedM ? `${Number(checkedM[2])}/${Number(checkedM[3])}` : "";
   const total = (data.coupons || []).filter((c) => !SSR_EXPIRED_CODES.has(String(c.code))).length;
   const items = picked.map((c) => {
     const price = c.price != null
       ? "NT$" + c.price + (c.priceNote === "起" ? " 起" : "") + (c.priceNote && c.priceNote !== "起" ? "（" + ssrEsc(c.priceNote) + "）" : "")
-      : "價格未提供（依所選商品而定）";
-    const validity = c.endDate ? "效期至 " + ssrEsc(c.endDate) : "效期未提供（以官網與門市為準）";
+      : "價格未提供";
+    const validity = c.endDate ? "效期至 " + ssrEsc(c.endDate)
+      : (checkedLabel ? checkedLabel + " 查證在架・" : "") + "效期未提供";
     const channel = (c.restrictions || []).includes("通路待確認") || !(c.channels || []).length
       ? "通路待確認"
       : [c.channels.includes("pickup") ? "外帶" : "", c.channels.includes("delivery") ? "外送" : "",
@@ -6698,10 +6710,10 @@ function ssrSummaryHtml(data) {
     const limits = [...new Set((c.restrictions || []).filter((r) => r !== "通路待確認"))].join("・");
     const desc = String(c.items || "").trim();
     const shortDesc = desc.length > 160 ? desc.slice(0, 160) + "…" : desc;
-    return `<li class="ssr-item"><h3><a href="/?code=${encodeURIComponent(c.code)}">${ssrEsc(c.name || c.code)}</a></h3>`
+    return `<li class="ssr-item"><h3><a href="/?code=${encodeURIComponent(c.code)}">${ssrEsc(ssrDisplayName(c))}</a></h3>`
       + `<p class="ssr-meta"><span class="ssr-price">${price}</span>・代碼 ${ssrEsc(c.code)}${channel ? "・" + ssrEsc(channel) : ""}${limits ? "・" + ssrEsc(limits) : ""}</p>`
       + (shortDesc ? `<p class="ssr-items">${ssrEsc(shortDesc)}</p>` : "")
-      + `<p class="ssr-meta">${validity}・查證日：${ssrEsc(checked)}</p>`
+      + `<p class="ssr-meta">${validity}</p>`
       + `<p class="ssr-meta"><a class="ssr-order" href="/go/pizzahut?c=${encodeURIComponent(c.code)}">複製代碼並前往點餐 ↗</a></p></li>`;
   }).join("");
   return `<h2>必勝客重要優惠摘要</h2>`

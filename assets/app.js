@@ -76,6 +76,23 @@ const fixDeliveryText = (t) => (t || "").replace(
   "購買商品實際付款金額滿$3,000，外送服務一律免費；購買商品實際付款金額未滿$3,000，酌收$49外送服務費用"
 );
 const hay = (c) => c.name + " " + c.items;
+// 券名顯示：只去掉標題開頭與代碼框相同的代碼前綴（如 1601085度c → 85度c），
+// 名稱中間或本身的數字不動；代碼框另外保留完整代碼。
+function displayName(c) {
+  const name = String((c && c.name) || "").replace(/\s+/g, " ").trim();
+  const code = String((c && c.code) || "");
+  if (code && name.startsWith(code)) {
+    const rest = name.slice(code.length).replace(/^[\s\-–—:：・]+/, "").trim();
+    if (rest) return rest;
+  }
+  return name || code;
+}
+// 資料查證日期（讀 coupons.json 的 updatedAt，格式 M/D）；效期未提供時標在每張卡片，不推測效期。
+let DATA_CHECKED_LABEL = "";
+function checkedLabel(updatedAt) {
+  const m = String(updatedAt || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${Number(m[2])}/${Number(m[3])}` : "";
+}
 // 內文開頭只寫「外帶」卻標可外送：通路待確認，不進外送篩選
 const channelUncertain = (c) => /^外帶(?![/／・、或及和])/.test((c.items || "").trim()) && c.channels.includes("delivery");
 const matchOpt = (opt, c) => opt[1] instanceof RegExp ? opt[1].test(hay(c)) : opt[1](c);
@@ -405,7 +422,8 @@ function couponShareUrl(c) {
   return withShareUtm(u.toString(), "coupon_" + slugContent(c.code));
 }
 function validityText(c) {
-  return c && c.endDate ? "效期至 " + c.endDate : "效期未提供（以官網與門市為準）";
+  if (c && c.endDate) return "效期至 " + c.endDate;
+  return (DATA_CHECKED_LABEL ? DATA_CHECKED_LABEL + " 查證在架・" : "") + "效期未提供（以官網與門市為準）";
 }
 function renderSavedFilters(box) {
   if (!hasActiveFilter(snapshotState()) && !savedList().length) return;
@@ -738,8 +756,8 @@ function detailEl(c) {
   return box;
 }
 function shareCouponText(c) {
-  const price = c.price != null ? "$" + c.price + (c.priceNote === "起" ? " 起" : "") : "價格依所選商品而定";
-  const title = (c.name || "").replace(/\s+/g, " ").trim();
+  const price = c.price != null ? "$" + c.price + (c.priceNote === "起" ? " 起" : "") : "價格未提供";
+  const title = displayName(c);
   const deal = (c.priceNote && c.priceNote !== "起") ? c.priceNote + "・" : "";
   const channel = channelUncertain(c) || !c.channels.length || c.restrictions.includes("通路待確認")
     ? "通路待確認"
@@ -776,9 +794,8 @@ function pocketShareText() {
   for (const code of codes) {
     const c = ALL.find((x) => x.code === code);
     if (!c) { lines.push(`• ${code}（已失效或已過期）`); continue; }
-    const price = c.price != null ? "$" + c.price + (c.priceNote === "起" ? " 起" : "") : "價格依所選商品而定";
-    let name = (c.name || "").replace(/\s+/g, " ").trim();
-    if (name.startsWith(code)) name = name.slice(code.length).trim();
+    const price = c.price != null ? "$" + c.price + (c.priceNote === "起" ? " 起" : "") : "價格未提供";
+    let name = displayName(c);
     if (name.length > 26) name = name.slice(0, 26) + "…";
     const notes = [isWeekdayOnly(c) ? (IS_HOLIDAY_TODAY ? "平日限定・今天假日不適用" : "平日限定") : "",
       c.endDate ? "效期至 " + c.endDate : "效期未提供"].filter(Boolean).join("・");
@@ -857,22 +874,22 @@ function card(c) {
   el.innerHTML = `
     ${sharedCode === c.code ? `<div class="shared-badge">🔗 分享連結的優惠券</div>` : ""}${holidayUnavailable(c) ? `<div class="holiday-off-badge">🚫 今天假日不適用（平日限定）</div>` : isCpWeekday199 ? `<div class="featured-badge">👑 CP之王・平日使用</div>` : isFeatured(c) ? `<div class="featured-badge">🔥 平日 $199 大比薩</div>` : ""}
     <div class="price-row price-first">
-      ${c.price != null ? `<span class="price">$${c.price}${c.priceNote === "起" ? " 起" : ""}</span>` : `<span class="price-varies">價格依所選商品而定</span>`}
+      ${c.price != null ? `<span class="price">$${c.price}${c.priceNote === "起" ? " 起" : ""}</span>` : `<span class="price-varies">價格未提供</span>`}
       ${c.priceNote && c.priceNote !== "起" ? `<span class="discount"></span>` : ""}
       ${(c.officialValue > c.price) ? `<span class="discount">現省 $${(c.officialValue - c.price).toLocaleString()}・約省 ${Math.round((1 - c.price / c.officialValue) * 100)}%（依最高價值計算）</span>` : ""}
       <button class="pocket-btn" type="button" aria-label="加入我的口袋名單">☆</button>
     </div>
-    ${(c.endDate || (isCpWeekday199 && !IS_HOLIDAY_TODAY)) ? `<div class="dates-row${c.endDate ? "" : " muted"}">${c.endDate ? `📅 效期至 ${c.endDate}` : ""}${c.endDate && isCpWeekday199 && !IS_HOLIDAY_TODAY ? "・" : ""}${isCpWeekday199 && !IS_HOLIDAY_TODAY ? "⚠️ 平日使用，週末不適用" : ""}</div>` : ""}
+    <div class="dates-row${c.endDate ? "" : " muted checked-note"}">${c.endDate ? `📅 效期至 ${c.endDate}` : `${DATA_CHECKED_LABEL ? DATA_CHECKED_LABEL + " 查證在架・" : ""}效期未提供`}${isCpWeekday199 && !IS_HOLIDAY_TODAY ? "・⚠️ 平日使用，週末不適用" : ""}</div>
     <div class="card-name"></div>
     <p class="items"></p>
     <div class="detail-slot"></div>
-    ${((c.name || "").length > 28 || (c.items || "").length > 40 || /[+＋或]/.test(c.items || "")) ? `<button class="expand-btn" type="button" aria-expanded="false">展開全文 ▾</button>` : ""}
+    ${(displayName(c).length > 28 || (c.items || "").length > 40 || /[+＋或]/.test(c.items || "")) ? `<button class="expand-btn" type="button" aria-expanded="false">展開全文 ▾</button>` : ""}
     <div class="tags">${tags.map((t) => `<span class="tag${t.includes("待確認") ? " warn" : ""}">${t}</span>`).join("")}</div>
     <div class="code-row"><button class="code" type="button" title="點一下複製代碼">${c.code}</button></div>
     ${c._altCodes && c._altCodes.length ? `<div class="alt-codes">同內容備用代碼：${c._altCodes.map((code) => `<button type="button" data-alt-code="${code}">${code}</button>`).join("")}</div>` : ""}
     <button class="order-btn">${holidayUnavailable(c) ? "複製代碼（平日再用）" : "複製代碼並前往點餐 ↗"}</button>
     <div class="card-actions"><button class="share-btn" type="button">🔗 分享這張券</button><button class="report-btn" type="button">優惠碼不能用？點此回報</button></div>`;
-  el.querySelector(".card-name").textContent = c.name || c.code; el.querySelector(".card-name").title = c.name || c.code;
+  el.querySelector(".card-name").textContent = displayName(c); el.querySelector(".card-name").title = displayName(c);
   el.querySelector(".items").textContent = cleanDisplayItems(c.items);
   const detail = detailEl(c);
   el.querySelector(".detail-slot").append(detail);
@@ -1115,6 +1132,7 @@ async function init() {
     ALL = (data.coupons || []).filter((c) => !EXPIRED_CODES.has(String(c.code)))
       .map((c) => { c.items = fixDeliveryText(c.items); return ensureParsed(c); });
     dataLoaded = true;
+    DATA_CHECKED_LABEL = checkedLabel(data.updatedAt);
     const d = new Date(data.updatedAt);
     $("#metaInfo").textContent =
       `共 ${ALL.length} 張優惠券・更新於 ${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
