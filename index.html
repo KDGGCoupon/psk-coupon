@@ -16,7 +16,7 @@
 <meta name="twitter:card" content="summary">
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-NT3RM3GWL1"></script>
 <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());gtag('config','G-NT3RM3GWL1');</script>
-<link rel="stylesheet" href="assets/style.css?v=59aa661c12">
+<link rel="stylesheet" href="assets/style.css?v=08eeff766b">
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"PSK 必省客","url":"https://psk.kdggcoupon.com/"}</script>
 <link rel="icon" href="/assets/logo.png" type="image/png">
 </head>
@@ -56,7 +56,7 @@ if(isLine){
  steps=step(1,'⭐','點網址列右邊的「<b>星星</b>」圖示')+step(2,'🔖','確認名稱後點「<b>完成／儲存</b>」')+step(3,'❤️','之後從書籤列就能快速打開');
 }
 overlay.innerHTML='<div style="background:#fff;border-radius:22px;max-width:430px;width:100%;max-height:92vh;overflow:auto;padding:22px 20px 18px;box-sizing:border-box;box-shadow:0 12px 40px rgba(0,0,0,.35);text-align:center;position:relative">'
-+'<button type="button" id="favClose" aria-label="關閉" style="position:absolute;top:10px;right:12px;border:0;background:#f1f1f1;width:38px;height:38px;border-radius:50%;font-size:20px;cursor:pointer;color:#333">✕</button>'
++'<button type="button" id="favClose" aria-label="關閉" style="position:absolute;top:10px;right:12px;border:0;background:#f1f1f1;width:44px;height:44px;border-radius:50%;font-size:20px;cursor:pointer;color:#333">✕</button>'
 +'<div style="font-size:42px;line-height:1">❤️</div><h2 style="margin:8px 0 6px;font-size:24px;color:#222">加入我的最愛</h2>'
 +'<p style="margin:0 0 6px;font-size:16px;line-height:1.6;color:#444">'+note+'</p>'
 +steps
@@ -140,6 +140,7 @@ overlay.querySelector('#favShare').addEventListener('click',function(){trackFav(
     <button id="clearAll" hidden>清除全部</button>
   </div>
 
+  <p class="validity-note">📅 效期說明：多數優惠券官網未提供確切效期，以官網與門市為準；有確切效期會標在卡片上。</p>
   <div class="cards" id="cards"></div>
   <button id="loadMore" hidden>載入更多</button>
   <p class="empty" id="emptyMsg" hidden>找不到符合的優惠券，試著清除部分篩選。</p>
@@ -161,8 +162,8 @@ overlay.querySelector('#favShare').addEventListener('click',function(){trackFav(
   <p>本站為非官方整理站，與必勝客（富利餐飲）無關。資料來自必勝客官網系統，每日自動更新；實際價格（多為「起」價，升級口味/餅皮另加價）、供應時段與門市接受情形以必勝客官方公告與門市為準。各項優惠不得併用。</p>
 </footer>
 
-<script src="assets/app.js?v=6c52cac524"></script>
-<button id="backTop" type="button" aria-label="回到最上方" title="回到最上方" style="display:none;position:fixed;right:16px;bottom:154px;z-index:9998;width:48px;height:48px;border:2px solid #fff;border-radius:50%;background:#c8102e;color:#fff;font-size:26px;line-height:1;box-shadow:0 6px 18px rgba(0,0,0,.35);cursor:pointer">⬆</button>
-<script>(function(){var b=document.getElementById('backTop');function t(){b.style.display=window.scrollY>600?'block':'none'}window.addEventListener('scroll',t,{passive:true});t();b.addEventListener('click',function(){window.scrollTo({top:0,behavior:'smooth'})});})();</script>
+<script src="assets/app.js?v=d72479571c"></script>
+<button id="backTop" type="button" aria-label="回到最上方" title="回到最上方" style="display:none;position:fixed;right:calc(12px + env(safe-area-inset-right));bottom:calc(86px + env(safe-area-inset-bottom));z-index:9998;width:44px;height:44px;border:2px solid #fff;border-radius:50%;background:#c8102e;color:#fff;font-size:22px;line-height:1;box-shadow:0 6px 18px rgba(0,0,0,.35);cursor:pointer;opacity:0;pointer-events:none;transition:opacity .25s">⬆</button>
+<script>(function(){var b=document.getElementById('backTop'),timer=null;function show(){if(window.scrollY>600){b.style.display='block';b.style.opacity='.92';b.style.pointerEvents='auto';}}function onScroll(){b.style.opacity='0';b.style.pointerEvents='none';if(window.scrollY<=600){b.style.display='none';clearTimeout(timer);return;}b.style.display='block';clearTimeout(timer);timer=setTimeout(show,450);}window.addEventListener('scroll',onScroll,{passive:true});b.addEventListener('click',function(){window.scrollTo({top:0,behavior:'smooth'})});})();</script>
 </body>
 </html>

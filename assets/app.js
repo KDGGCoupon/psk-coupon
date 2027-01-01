@@ -137,7 +137,7 @@ function parsePizza(c){
 function officialValue(c){
   const ms=[...(c.items||'').matchAll(/(?:最高價值|最高市值|原價|市價)\s*(?:NT\$|\$)?\s*([\d,]+)/g)]
     .map(m=>Number(m[1].replace(/,/g,''))).filter(v=>v>0);
-  return ms.length?Math.max(...ms):null;
+  return ms.length?ms.reduce((a,b)=>a+b,0):null;
 }
 // 我的口袋名單：收藏存手機 localStorage，上限20
 const POCKET_KEY="psk_pocket";
@@ -485,16 +485,22 @@ async function copyText(t) {
   catch { return false; }
 }
 
+function cleanDisplayItems(t){
+  let s=(t||"").trim();
+  while(s.endsWith(")")&&s.split(")").length>s.split("(").length)s=s.slice(0,-1).trimEnd();
+  while(s.endsWith("）")&&s.split("）").length>s.split("（").length)s=s.slice(0,-1).trimEnd();
+  return s;
+}
 function card(c) {
   const el = document.createElement("article");
   el.className = "card" + (isFeatured(c) ? " featured" : "");
   const tags = [];
   if (c.listed) tags.push("官網上架");
-  if (channelUncertain(c) || !c.channels.length) tags.push("⚠️ 通路待確認");
+  if (channelUncertain(c) || !c.channels.length || c.restrictions.includes("通路待確認")) tags.push("⚠️ 通路待確認");
   else if (c.channels.includes("pickup") && c.channels.includes("delivery")) tags.push("外帶・外送");
   else if (c.channels.includes("pickup")) tags.push("外帶");
   else if (c.channels.includes("delivery")) tags.push("外送");
-  for (const r of c.restrictions) tags.push(r);
+  for (const r of c.restrictions) if (r !== "通路待確認" && !tags.includes(r)) tags.push(r);
   if (/會員/.test(hay(c)) && !tags.some((t) => t.includes("會員"))) tags.push("會員限定");
   const isCpWeekday199 = state.quick === "cpKing" && c.code === "94199";
   el.innerHTML = `
@@ -502,19 +508,26 @@ function card(c) {
     <div class="price-row price-first">
       ${c.price != null ? `<span class="price">$${c.price}${c.priceNote === "起" ? " 起" : ""}</span>` : `<span class="price-varies">價格依所選商品而定</span>`}
       ${c.priceNote && c.priceNote !== "起" ? `<span class="discount"></span>` : ""}
-      ${(c.officialValue > c.price) ? `<span class="discount">現省 $${(c.officialValue - c.price).toLocaleString()}・約省 ${Math.round((1 - c.price / c.officialValue) * 100)}%</span>` : ""}
+      ${(c.officialValue > c.price) ? `<span class="discount">現省 $${(c.officialValue - c.price).toLocaleString()}・約省 ${Math.round((1 - c.price / c.officialValue) * 100)}%（依最高價值計算）</span>` : ""}
       <button class="pocket-btn" type="button" aria-label="加入我的口袋名單">☆</button>
     </div>
-    <div class="dates-row muted">📅 效期未提供（以官網為準）${isCpWeekday199 ? "・⚠️ 平日使用，週末不適用" : ""}</div>
+    ${(c.endDate || isCpWeekday199) ? `<div class="dates-row${c.endDate ? "" : " muted"}">${c.endDate ? `📅 效期至 ${c.endDate}` : ""}${c.endDate && isCpWeekday199 ? "・" : ""}${isCpWeekday199 ? "⚠️ 平日使用，週末不適用" : ""}</div>` : ""}
     <div class="card-name"></div>
     <p class="items"></p>
+    ${((c.name || "").length > 28 || (c.items || "").length > 55) ? `<button class="expand-btn" type="button" aria-expanded="false">展開全文 ▾</button>` : ""}
     <div class="tags">${tags.map((t) => `<span class="tag${t.includes("待確認") ? " warn" : ""}">${t}</span>`).join("")}</div>
     <div class="code-row"><button class="code" type="button" title="點一下複製代碼">${c.code}</button></div>
     ${c._altCodes && c._altCodes.length ? `<div class="alt-codes">同內容備用代碼：${c._altCodes.map((code) => `<button type="button" data-alt-code="${code}">${code}</button>`).join("")}</div>` : ""}
     <button class="order-btn">複製代碼並前往點餐 ↗</button>
     <button class="report-btn" type="button">優惠碼不能用？點此回報</button>`;
   el.querySelector(".card-name").textContent = c.name || c.code; el.querySelector(".card-name").title = c.name || c.code;
-  el.querySelector(".items").textContent = c.items;
+  el.querySelector(".items").textContent = cleanDisplayItems(c.items);
+  const expandBtn = el.querySelector(".expand-btn");
+  if (expandBtn) expandBtn.onclick = () => {
+    const open = el.classList.toggle("expanded");
+    expandBtn.textContent = open ? "收起全文 ▴" : "展開全文 ▾";
+    expandBtn.setAttribute("aria-expanded", String(open));
+  };
   if (c.priceNote && c.priceNote !== "起") el.querySelector(".discount").textContent = c.priceNote;
   const pocketBtn = el.querySelector(".pocket-btn");
   const syncPocket = () => { const on = pocketHas(c.code); pocketBtn.textContent = on ? "★" : "☆"; pocketBtn.classList.toggle("on", on); pocketBtn.setAttribute("aria-label", on ? "從我的口袋名單移除" : "加入我的口袋名單"); };
@@ -553,8 +566,11 @@ function openReport(site,c){
   const box=document.createElement("div");box.className="report-modal";
   box.innerHTML=`<div class="report-card" role="dialog" aria-label="回報優惠碼問題"><h3>回報 ${c.code}</h3><p>選一個原因送出，不用登入、不用填個資。</p><div class="report-reasons">${reasons.map(r=>`<button type="button" data-r="${r}">${r}</button>`).join("")}</div><input type="text" class="report-hp" tabindex="-1" autocomplete="off" aria-hidden="true"><button type="button" class="report-close">取消</button><p class="report-status"></p></div>`;
   document.body.append(box);
-  box.querySelector(".report-close").onclick=()=>box.remove();
-  box.onclick=e=>{if(e.target===box)box.remove();};
+  const closeBox=()=>{document.removeEventListener("keydown",onKey);box.remove();};
+  const onKey=e=>{if(e.key==="Escape")closeBox();};
+  document.addEventListener("keydown",onKey);
+  box.querySelector(".report-close").onclick=closeBox;
+  box.onclick=e=>{if(e.target===box)closeBox();};
   box.querySelectorAll("[data-r]").forEach(b=>b.onclick=async()=>{
     if(box.querySelector(".report-hp").value)return;
     const status=box.querySelector(".report-status");status.textContent="送出中…";
@@ -565,7 +581,7 @@ function openReport(site,c){
       if(!res.ok||String(data.success)==="false")throw new Error(data.message||res.status);
       localStorage.setItem(key,String(Date.now()));
       status.textContent="已送出，謝謝回報，站長會檢查。";
-      setTimeout(()=>box.remove(),1600);
+      setTimeout(closeBox,1600);
     }catch(err){
       status.textContent="送出失敗，請稍後再試，或記下代碼 "+c.code+" 告訴站長。";
       box.querySelectorAll("button").forEach(x=>x.disabled=false);
@@ -606,7 +622,9 @@ function render() {
   if (!list.length) {
     emptyEl.innerHTML = "";
     const msg = document.createElement("div");
-    msg.textContent = state.quick === "pocket" ? "口袋名單還是空的，點券卡右上角的 ☆ 就能收藏，下次打開直接看。" : "目前 0 張，條件可能太嚴格。";
+    msg.textContent = state.quick === "pocket"
+      ? (pocketList().length ? "口袋名單裡沒有符合目前搜尋／篩選的券，清除條件再看。" : "口袋名單還是空的，點券卡右上角的 ☆ 就能收藏，下次打開直接看。")
+      : "目前 0 張，條件可能太嚴格。";
     emptyEl.append(msg);
     if (state.quick !== "pocket") {
       const relax = document.createElement("button"); relax.type = "button";
