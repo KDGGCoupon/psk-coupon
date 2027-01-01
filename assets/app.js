@@ -61,7 +61,7 @@ const SORTS = [["精選推薦", "featured"], ["金額低→高", "price"], ["金
 const PAGE = 60;
 
 const DAYS = [["全部", null], ["平日可用", "weekday"], ["假日可用", "holiday"]];
-const state = { q: "", sel: {}, day: null, sort: "featured", dedupe: true, shown: PAGE, quick: null };
+const state = { q: "", sel: {}, day: null, sort: "featured", dedupe: true, shown: PAGE, quick: null, todayOnly: false };
 const openGroups = new Set(window.innerWidth >= 768 ? ["1. 怎麼吃", "2. 比薩種類"] : []); // 手機預設全收合，桌面展開前兩區
 for (const g of GROUPS) state.sel[g.id] = new Set();
 let ALL = [];
@@ -76,10 +76,31 @@ const hay = (c) => c.name + " " + c.items;
 const channelUncertain = (c) => /^外帶(?![/／・、或及和])/.test((c.items || "").trim()) && c.channels.includes("delivery");
 const matchOpt = (opt, c) => opt[1] instanceof RegExp ? opt[1].test(hay(c)) : opt[1](c);
 // 站長規則（2026-12-28）：平日若有 199 元披薩，置頂放大。
+// R6（2027-01-01）：週末與國定假日（含補假日）平日限定券不適用，精選排序降到最後、卡片灰標。
+// 2027 國定假日清單依行政院人事行政總處 116 年政府行政機關辦公日曆表（含補假日）；
+// 平日限定券於假日能否使用以必勝客官網為準，本站先以假日不適用處理，避免假日推到不能用的券。
+const TW_HOLIDAYS_2027 = new Set([
+  "2027-01-01", // 開國紀念日
+  "2027-02-04", "2027-02-05", "2027-02-06", "2027-02-07", "2027-02-08", "2027-02-09", "2027-02-10", // 農曆春節（含補假）
+  "2027-02-28", "2027-03-01", // 和平紀念日（3/1 補假）
+  "2027-04-04", "2027-04-05", "2027-04-06", // 兒童節、清明節（4/6 補假）
+  "2027-04-30", "2027-05-01", // 勞動節（4/30 補假）
+  "2027-06-09", // 端午節
+  "2027-09-15", // 中秋節
+  "2027-09-28", // 教師節
+  "2027-10-10", "2027-10-11", // 國慶日（10/11 補假）
+  "2027-10-25", // 光復節
+  "2027-12-24", "2027-12-25", // 行憲紀念日（12/24 補假）
+  "2027-12-31", // 2028 開國紀念日補假
+]);
+const TAIPEI_TODAY = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Taipei" });
 const TAIPEI_WEEKDAY = new Intl.DateTimeFormat("en-US", {
   timeZone: "Asia/Taipei", weekday: "short",
 }).format(new Date());
-const IS_WEEKDAY = !["Sat", "Sun"].includes(TAIPEI_WEEKDAY);
+const IS_HOLIDAY_TODAY = ["Sat", "Sun"].includes(TAIPEI_WEEKDAY) || TW_HOLIDAYS_2027.has(TAIPEI_TODAY);
+const IS_WEEKDAY = !IS_HOLIDAY_TODAY;
+const isWeekdayOnly = (c) => (c.restrictions || []).includes("平日限定");
+const holidayUnavailable = (c) => IS_HOLIDAY_TODAY && isWeekdayOnly(c);
 const isFeatured = (c) => IS_WEEKDAY && c.price === 199 &&
   c.restrictions.includes("平日限定") && /比薩|披薩/.test(hay(c));
 
@@ -202,6 +223,7 @@ function filtered() {
       : list.filter((c) => opts.some((o) => matchOpt(o, c)));
   }
   if (state.day === "holiday") list = list.filter((c) => !c.restrictions.includes("平日限定"));
+  if (state.todayOnly && IS_HOLIDAY_TODAY) list = list.filter((c) => !isWeekdayOnly(c));
   if (state.day === "weekday") list = list.filter((c) => !c.restrictions.includes("假日限定"));
   const quickDef = QUICK.find((q) => q.id === state.quick);
   if (quickDef) list = list.filter((c) => matchQuick(c, quickDef));
@@ -217,9 +239,14 @@ function filtered() {
     code: (a, b) => a.code < b.code ? -1 : 1,
   }[state.sort];
   // 折扣王強制依折數低到高；取消後回到使用者原本排序（平日199置頂優先）
+  // R6：假日預設精選排序平日限定降到最後（置頂前段不得是今天不能用的券）；CP之王假日同樣降序
   const sorted = quickDef && quickDef.pocket ? [...list].sort((a,b)=>pocketList().indexOf(a.code)-pocketList().indexOf(b.code))
     : quickDef && quickDef.cp
-    ? [...list].sort((a, b) => CP_CURATED.indexOf(a.code) - CP_CURATED.indexOf(b.code))
+    ? [...list].sort((a, b) => Number(holidayUnavailable(a)) - Number(holidayUnavailable(b))
+        || CP_CURATED.indexOf(a.code) - CP_CURATED.indexOf(b.code))
+    : state.sort === "featured"
+    ? [...list].sort((a, b) => Number(holidayUnavailable(a)) - Number(holidayUnavailable(b))
+        || Number(isFeatured(b)) - Number(isFeatured(a)) || by(a, b))
     : [...list].sort((a, b) =>
         Number(isFeatured(b)) - Number(isFeatured(a)) || by(a, b));
   return { list: sorted, before };
@@ -354,7 +381,7 @@ function persistLastFilter() {
   const clear = $("#searchClear"); if (clear) clear.hidden = !state.q;
 }
 function relaxFilters() {
-  state.quick = null; state.day = null;
+  state.quick = null; state.day = null; state.todayOnly = false;
   if (state.excludes) state.excludes.clear();
   if (state.price !== undefined) state.price = null;
   if (state.sel) for (const id of ["exclude", "price", "drink"]) if (state.sel[id]) state.sel[id].clear();
@@ -573,9 +600,79 @@ function shareCouponText(c) {
   ].join("\n");
 }
 
+// R6：口袋名單分享（精簡摘要一鍵複製）＋假日「只看今天可用」一鍵
+function pocketShareText() {
+  const codes = pocketList();
+  const lines = [`⭐ 我的口袋名單（PSK 必省客）共 ${codes.length} 張`];
+  for (const code of codes) {
+    const c = ALL.find((x) => x.code === code);
+    if (!c) { lines.push(`• ${code}（已過期）`); continue; }
+    const price = c.price != null ? "$" + c.price + (c.priceNote === "起" ? " 起" : "") : "價格依所選商品而定";
+    let name = (c.name || "").replace(/\s+/g, " ").trim();
+    if (name.startsWith(code)) name = name.slice(code.length).trim();
+    if (name.length > 26) name = name.slice(0, 26) + "…";
+    const notes = [isWeekdayOnly(c) ? (IS_HOLIDAY_TODAY ? "平日限定・今天假日不適用" : "平日限定") : "",
+      c.endDate ? "至 " + c.endDate : ""].filter(Boolean).join("・");
+    lines.push(`• ${code} ${price}${name ? " " + name : ""}${notes ? "（" + notes + "）" : ""}`);
+  }
+  lines.push("https://psk.kdggcoupon.com/");
+  return lines.join("\n");
+}
+function topBar(id, cls) {
+  let bar = document.getElementById(id);
+  if (!bar) {
+    bar = document.createElement("div"); bar.id = id; bar.className = cls;
+    const row = $("#resultRow");
+    if (row && row.parentNode) row.parentNode.insertBefore(bar, row);
+  }
+  return bar;
+}
+function renderTopBars() {
+  const shareBar = topBar("pocketShareBar", "pocket-share-bar");
+  if (shareBar) {
+    shareBar.hidden = state.quick !== "pocket";
+    if (!shareBar.hidden) {
+      const n = pocketList().length;
+      shareBar.innerHTML = "";
+      const b = document.createElement("button"); b.type = "button"; b.className = "pocket-share-btn";
+      b.textContent = n ? `📤 分享口袋名單（${n} 張）` : "📤 分享口袋名單（先收藏幾張券）";
+      b.disabled = !n;
+      b.onclick = async () => {
+        const ok = await copyText(pocketShareText());
+        if (typeof gtag === "function") gtag("event", "pocket_share_click", { site: location.hostname, count: n });
+        b.textContent = ok ? "✅ 已複製，貼給朋友吧" : "複製失敗，請再試一次";
+        setTimeout(() => { b.textContent = `📤 分享口袋名單（${pocketList().length} 張）`; }, 2000);
+      };
+      const hint = document.createElement("small"); hint.textContent = "一鍵複製代碼＋價格摘要";
+      shareBar.append(b, hint);
+    }
+  }
+  const holBar = topBar("holidayBar", "holiday-bar");
+  if (holBar) {
+    holBar.hidden = !IS_HOLIDAY_TODAY;
+    if (!holBar.hidden) {
+      const usable = ALL.filter((c) => !isWeekdayOnly(c));
+      const n = state.dedupe ? deduped(usable).length : usable.length;
+      holBar.innerHTML = "";
+      const txt = document.createElement("span"); txt.className = "holiday-bar-text";
+      txt.textContent = "📅 今天是假日，平日限定券不適用";
+      const b = document.createElement("button"); b.type = "button";
+      b.className = "today-only-btn" + (state.todayOnly ? " active" : "");
+      b.setAttribute("aria-pressed", String(state.todayOnly));
+      b.textContent = state.todayOnly ? `✅ 只看今天可用中（${n} 張）✕ 取消` : `✅ 只看今天可用（${n} 張）`;
+      b.onclick = () => {
+        state.todayOnly = !state.todayOnly; state.shown = PAGE;
+        if (typeof gtag === "function") gtag("event", "today_only_click", { site: location.hostname, on: state.todayOnly });
+        render();
+      };
+      holBar.append(txt, b);
+    }
+  }
+}
+
 function card(c) {
   const el = document.createElement("article");
-  el.className = "card" + (isFeatured(c) ? " featured" : "");
+  el.className = "card" + (isFeatured(c) ? " featured" : "") + (holidayUnavailable(c) ? " holiday-off" : "");
   const tags = [];
   if (c.listed) tags.push("官網上架");
   if (channelUncertain(c) || !c.channels.length || c.restrictions.includes("通路待確認")) tags.push("⚠️ 通路待確認");
@@ -586,14 +683,14 @@ function card(c) {
   if (/會員/.test(hay(c)) && !tags.some((t) => t.includes("會員"))) tags.push("會員限定");
   const isCpWeekday199 = state.quick === "cpKing" && c.code === "94199";
   el.innerHTML = `
-    ${isCpWeekday199 ? `<div class="featured-badge">👑 CP之王・平日使用</div>` : isFeatured(c) ? `<div class="featured-badge">🔥 平日 $199 大比薩</div>` : ""}
+    ${holidayUnavailable(c) ? `<div class="holiday-off-badge">🚫 今天假日不適用（平日限定）</div>` : isCpWeekday199 ? `<div class="featured-badge">👑 CP之王・平日使用</div>` : isFeatured(c) ? `<div class="featured-badge">🔥 平日 $199 大比薩</div>` : ""}
     <div class="price-row price-first">
       ${c.price != null ? `<span class="price">$${c.price}${c.priceNote === "起" ? " 起" : ""}</span>` : `<span class="price-varies">價格依所選商品而定</span>`}
       ${c.priceNote && c.priceNote !== "起" ? `<span class="discount"></span>` : ""}
       ${(c.officialValue > c.price) ? `<span class="discount">現省 $${(c.officialValue - c.price).toLocaleString()}・約省 ${Math.round((1 - c.price / c.officialValue) * 100)}%（依最高價值計算）</span>` : ""}
       <button class="pocket-btn" type="button" aria-label="加入我的口袋名單">☆</button>
     </div>
-    ${(c.endDate || isCpWeekday199) ? `<div class="dates-row${c.endDate ? "" : " muted"}">${c.endDate ? `📅 效期至 ${c.endDate}` : ""}${c.endDate && isCpWeekday199 ? "・" : ""}${isCpWeekday199 ? "⚠️ 平日使用，週末不適用" : ""}</div>` : ""}
+    ${(c.endDate || (isCpWeekday199 && !IS_HOLIDAY_TODAY)) ? `<div class="dates-row${c.endDate ? "" : " muted"}">${c.endDate ? `📅 效期至 ${c.endDate}` : ""}${c.endDate && isCpWeekday199 && !IS_HOLIDAY_TODAY ? "・" : ""}${isCpWeekday199 && !IS_HOLIDAY_TODAY ? "⚠️ 平日使用，週末不適用" : ""}</div>` : ""}
     <div class="card-name"></div>
     <p class="items"></p>
     <div class="detail-slot"></div>
@@ -683,11 +780,12 @@ function openReport(site,c){
 
 function render() {
   renderChips();
+  renderTopBars();
   const { list, before } = filtered();
   $("#dedupeInfo").textContent = state.dedupe && before !== list.length
     ? `（${before} → ${list.length} 張）` : "";
   $("#resultCount").textContent = `共找到 ${list.length} 張優惠券`;
-  const activeCount = (state.q ? 1 : 0) + (state.quick ? 1 : 0) + (state.day ? 1 : 0) +
+  const activeCount = (state.q ? 1 : 0) + (state.quick ? 1 : 0) + (state.day ? 1 : 0) + (state.todayOnly ? 1 : 0) +
     Object.values(state.sel).reduce((a, set) => a + set.size, 0);
   const clear = $("#clearAll");
   clear.hidden = !activeCount;
@@ -736,7 +834,7 @@ async function init() {
     state.dedupe = e.target.checked; state.shown = PAGE; render();
   });
   $("#clearAll").onclick = () => {
-    Object.assign(state, { q: "", shown: PAGE, quick: null, day: null, sort: "featured" });
+    Object.assign(state, { q: "", shown: PAGE, quick: null, day: null, sort: "featured", todayOnly: false });
     history.replaceState(null, "", location.pathname);
     for (const set of Object.values(state.sel)) set.clear();
     $("#searchInput").value = "";
