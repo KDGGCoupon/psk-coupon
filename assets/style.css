@@ -367,3 +367,18 @@ button{min-height:44px}
 .card.holiday-off .order-btn.done{background:#e8e8e8;color:#555}
 .hot-guides-links a{font-size:13.5px;padding:8px 10px;white-space:nowrap}
 @media(max-width:360px){.hot-guides-links a{font-size:13px;padding:8px 8px}}
+
+/* SEO P0：初始 HTML 優惠摘要（無 JS 可讀；JS 載入資料後由 app.js 移除，避免重複） */
+.ssr-summary{margin:0 0 12px}
+.ssr-summary:empty{display:none}
+.ssr-summary h2{font-size:17px;margin:14px 0 6px;color:#222}
+.ssr-summary .ssr-note{font-size:13px;color:#666;line-height:1.6;margin:0 0 10px}
+.ssr-list{list-style:none;margin:0;padding:0;display:grid;gap:9px}
+@media(min-width:640px){.ssr-list{grid-template-columns:1fr 1fr}}
+.ssr-item{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px;line-height:1.55}
+.ssr-item h3{font-size:16px;margin:0 0 4px;line-height:1.4;overflow-wrap:anywhere}
+.ssr-item h3 a{color:var(--dark);text-decoration:none}
+.ssr-price{color:var(--red);font-weight:800;font-size:18px}
+.ssr-meta{font-size:13px;color:#555;margin:4px 0}
+.ssr-items{font-size:14px;color:#333;margin:4px 0;overflow-wrap:anywhere}
+.ssr-item .ssr-order{font-size:14px;font-weight:700;color:var(--red)}

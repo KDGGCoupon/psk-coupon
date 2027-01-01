@@ -6647,6 +6647,96 @@ const REDIRECTS_301 = {
   "/index.html": "/"
 };
 
+// SEO P0：首頁 SSR 重要優惠摘要。資料與前端同源（data/coupons.json，同一次部署），
+// 初始 HTML 不執行 JS 也可讀；app.js 資料載入後移除此區塊換互動清單，避免重複。
+// 效期/價格無資料時明確標未提供，不推測（官網接口目前不給效期）。
+const SSR_EXPIRED_CODES = new Set(["16430","16431","16432","16184","16185","16186"]);
+const SSR_CP_CURATED = ["94199","16423","16696","16187","16395","16596","16349","16611","16193"];
+function ssrEsc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (ch) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+}
+function ssrSelect(coupons) {
+  const usable = (coupons || []).filter((c) => c && c.code && !SSR_EXPIRED_CODES.has(String(c.code)));
+  // 與前端預設 dedupe 相同概念：同內容+價格+通路只留一張，優先官網上架
+  const groups = new Map();
+  for (const c of usable) {
+    const norm = String(c.items || "").replace(/[\s　]/g, "")
+      .split("+").map((part) => part.split("或").sort().join("或")).sort().join("+");
+    const k = norm + "|" + c.price + "|" + (c.channels || []).join(",");
+    const prev = groups.get(k);
+    if (!prev || (!prev.listed && c.listed)) groups.set(k, c);
+  }
+  const deduped = [...groups.values()];
+  const score = (c) => {
+    const cp = SSR_CP_CURATED.indexOf(String(c.code));
+    let s = cp >= 0 ? 1000 - cp * 10 : 0;
+    if (c.listed) s += 100;
+    const hay = (c.name || "") + " " + (c.items || "");
+    if (/個人[^，。+=]{0,10}?比薩|6吋/.test(hay)) s += 30;
+    if (/大比薩|13吋/.test(hay)) s += 22;
+    if (/小比薩|9吋|10吋/.test(hay)) s += 12;
+    return s;
+  };
+  return deduped
+    .sort((a, b) => score(b) - score(a) || ((a.price ?? 1e9) - (b.price ?? 1e9)) || String(a.code).localeCompare(String(b.code)))
+    .slice(0, 24);
+}
+function ssrSummaryHtml(data) {
+  const picked = ssrSelect(data.coupons);
+  if (!picked.length) return "";
+  const checked = String(data.updatedAt || "").slice(0, 10);
+  const total = (data.coupons || []).filter((c) => !SSR_EXPIRED_CODES.has(String(c.code))).length;
+  const items = picked.map((c) => {
+    const price = c.price != null
+      ? "NT$" + c.price + (c.priceNote === "起" ? " 起" : "") + (c.priceNote && c.priceNote !== "起" ? "（" + ssrEsc(c.priceNote) + "）" : "")
+      : "價格未提供（依所選商品而定）";
+    const validity = c.endDate ? "效期至 " + ssrEsc(c.endDate) : "效期未提供（以官網與門市為準）";
+    const channel = (c.restrictions || []).includes("通路待確認") || !(c.channels || []).length
+      ? "通路待確認"
+      : [c.channels.includes("pickup") ? "外帶" : "", c.channels.includes("delivery") ? "外送" : "",
+         c.channels.includes("app") ? "APP專屬" : ""].filter(Boolean).join("・");
+    const limits = [...new Set((c.restrictions || []).filter((r) => r !== "通路待確認"))].join("・");
+    const desc = String(c.items || "").trim();
+    const shortDesc = desc.length > 160 ? desc.slice(0, 160) + "…" : desc;
+    return `<li class="ssr-item"><h3><a href="/?code=${encodeURIComponent(c.code)}">${ssrEsc(c.name || c.code)}</a></h3>`
+      + `<p class="ssr-meta"><span class="ssr-price">${price}</span>・代碼 ${ssrEsc(c.code)}${channel ? "・" + ssrEsc(channel) : ""}${limits ? "・" + ssrEsc(limits) : ""}</p>`
+      + (shortDesc ? `<p class="ssr-items">${ssrEsc(shortDesc)}</p>` : "")
+      + `<p class="ssr-meta">${validity}・查證日：${ssrEsc(checked)}</p>`
+      + `<p class="ssr-meta"><a class="ssr-order" href="/go/pizzahut?c=${encodeURIComponent(c.code)}">複製代碼並前往點餐 ↗</a></p></li>`;
+  }).join("");
+  return `<h2>必勝客重要優惠摘要</h2>`
+    + `<p class="ssr-note">以下為目前 ${total} 張優惠券中精選 ${picked.length} 張（查證日：${ssrEsc(checked)}，資料來自必勝客官網系統）。完整清單可用上方搜尋與篩選查詢；效期未提供者以官網與門市為準。</p>`
+    + `<ul class="ssr-list">${items}</ul>`;
+}
+async function ssrHome(request, env, url) {
+  const [pageRes, dataRes] = await Promise.all([
+    env.ASSETS.fetch(new Request(url.origin + "/", { headers: request.headers })),
+    env.ASSETS.fetch(new Request(url.origin + "/data/coupons.json")),
+  ]);
+  if (!pageRes.ok) return pageRes;
+  let html = await pageRes.text();
+  try {
+    if (dataRes.ok) {
+      const data = await dataRes.json();
+      const summary = ssrSummaryHtml(data);
+      if (summary) html = html.replace("<!--SSR_COUPONS-->", summary);
+      const checked = String(data.updatedAt || "").slice(0, 10).replace(/-/g, "/");
+      const total = (data.coupons || []).filter((c) => !SSR_EXPIRED_CODES.has(String(c.code))).length;
+      if (checked && total) {
+        html = html.replace('<p class="meta" id="metaInfo">資料載入中…</p>',
+          `<p class="meta" id="metaInfo">共 ${total} 張優惠券・更新於 ${checked}</p>`);
+      }
+    }
+  } catch (e) { /* SSR 失敗退回靜態首頁，前端仍可載入資料 */ }
+  const headers = new Headers(pageRes.headers);
+  headers.set("Content-Type", "text/html; charset=utf-8");
+  headers.set("Cache-Control", "no-cache, must-revalidate");
+  headers.delete("Content-Length");
+  headers.delete("ETag");
+  return new Response(request.method === "HEAD" ? null : html, { status: 200, headers });
+}
+
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -6654,6 +6744,9 @@ export default {
     if (target) return Response.redirect(url.origin + target + url.search, 301);
     const img = IMAGES[url.pathname];
     if (img) return imageResponse(img);
+    if (url.pathname === "/" && (request.method === "GET" || request.method === "HEAD")) {
+      return ssrHome(request, env, url);
+    }
     return env.ASSETS.fetch(request);
   }
 };

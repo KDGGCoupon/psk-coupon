@@ -112,6 +112,16 @@ def listed_codes():
 
 PRICE_RE = re.compile(r"\$\s*([\d,]+)\s*(起)?")
 
+# 明細頁第一行只有加碼文案、解析不到套餐內容時的查證品項
+# （2027-01-01 依必勝客官方代碼頁查證；套用條件見 parse_detail）。
+VERIFIED_ITEMS_FIX = {
+    "93015": "3個大比薩(20種以上口味任選)$888起！第一個大比薩限定$565～$799口味；第二、三個大比薩可選$620以上口味，超過$620部分需補差價；限時加碼再送1.25L可樂1瓶。",
+    "93020": "外帶買大比薩，送2個小比薩+副食5選2+可樂1.25L（若小比薩選擇$410(含)以上需另外加價）；限時加碼再送1.25L可樂1瓶。",
+    "93021": "外送買大送小，加碼再送小比薩（若小比薩選擇$410(含)以上需另外加價）；限時加碼再送1.25L可樂1瓶。",
+    "93039": "限時折扣！3個大比薩(20種以上口味任選)$799起！第一個大比薩限定$565～$790口味；第二、三個大比薩可選$620以上口味，超過$620部分需補差價；限時加碼再送1.25L可樂1瓶。",
+    "93043": "外帶買大比薩送大比薩，加碼再送副食5選1+1.25L飲料（和風鱈魚塊5塊/黃金雞柳條4條/德國芝心腸3個/黃金雞軟骨大份/QQ球10顆）；限時加碼再送1.25L可樂1瓶。",
+}
+
 
 def parse_detail(code, page):
     title_m = re.search(r"<title>([^<]*)</title>", page)
@@ -132,6 +142,7 @@ def parse_detail(code, page):
         name = title[: m.start()].strip()
     # 內文前幾行找價格與內容
     items = ""
+    promo = ""
     for line in lines[1:10]:  # lines[0] 是 <title>
         pm = re.fullmatch(r"\$\s*([\d,]+)", line)
         if pm:
@@ -141,7 +152,15 @@ def parse_detail(code, page):
         if line.startswith(name) or "Pizza Hut" in line or line in ("套餐說明", "注意事項"):
             continue
         if len(line) > 8 and not items:
+            # 「限時加碼再送…可樂」只是加碼文案、不是套餐內容
+            # （2027-01-01 Cue 稽核：93015/93020/93021/93039/93043
+            # 品項只剩這句），先收起來，繼續找真正的內容行再併上。
+            if line.startswith("限時加碼"):
+                promo = line
+                continue
             items = line
+    if promo and items and promo not in items:
+        items = items.rstrip("。；; ") + "；" + promo
     if price is None:
         pm = re.search(r"\$([\d,]+)元起", items + " " + name)
         if pm:
@@ -191,6 +210,25 @@ def parse_detail(code, page):
         restrictions.append("假日適用")
     if not channels:
         restrictions.append("通路待確認")
+    # 官網明細頁品項不完整、經查證官方頁後的人工更正
+    # （2027-01-01 Cue 稽核查證）。僅在解析出的品項仍只有
+    # 「限時加碼…可樂」加碼文案時套用；官網頁面一改、解析得到
+    # 真正內容就不再套用，回到解析值。
+    verified_items = VERIFIED_ITEMS_FIX.get(str(code))
+    if verified_items and (not items or items.startswith("限時加碼")):
+        items = verified_items
+    # 94700（2027-01-01 查證）：標題寫「外送限定」、內容寫
+    # 「外送到家」，套餐說明卻寫「限定外帶」，官網自相矛盾；
+    # 兩邊都還在時不猜通路，標通路待確認並註明矛盾與
+    # 期間限定比薩不適用。官網改掉任一邊就回到一般判斷。
+    full_text = " ".join(lines)
+    if str(code) == "94700" and "外送限定" in name and "限定外帶" in full_text:
+        channels = []
+        if "通路待確認" not in restrictions:
+            restrictions.append("通路待確認")
+        note = "（期間限定比薩不適用此優惠；官網通路標示矛盾：標題寫外送限定、說明寫限定外帶，以結帳頁為準）"
+        if "期間限定比薩不適用" not in items:
+            items = items.rstrip("。") + "。" + note
     return {
         "code": str(code),
         "name": name,
@@ -243,6 +281,26 @@ def old_details():
         return {c["code"]: c for c in data.get("coupons", [])}
     except Exception:
         return {}
+
+
+SITEMAP = ROOT / "sitemap.xml"
+
+
+def update_sitemap_home_lastmod(date_str):
+    """SEO P1：首頁主要內容（優惠清單）實質變更時才更新 sitemap 首頁 lastmod；
+    落地頁與無關頁面不動，不用 priority/changefreq。"""
+    try:
+        text = SITEMAP.read_text(encoding="utf-8")
+    except Exception:
+        return
+    new = re.sub(
+        r"(<loc>https://psk\.kdggcoupon\.com/</loc>\s*<lastmod>)[^<]+(</lastmod>)",
+        r"\g<1>" + date_str + r"\g<2>", text, count=1)
+    # 順便清掉舊 priority/changefreq（若殘留）
+    new = re.sub(r"\s*<(?:priority|changefreq)>[^<]*</(?:priority|changefreq)>", "", new)
+    if new != text:
+        SITEMAP.write_text(new, encoding="utf-8")
+        print(f"sitemap 首頁 lastmod 更新為 {date_str}")
 
 
 def main():
@@ -325,11 +383,18 @@ def main():
               "不覆寫舊資料，進度保留下一輪補", file=sys.stderr)
         return 1
     OUT.parent.mkdir(parents=True, exist_ok=True)
+    now = datetime.now(TZ)
+    old_coupons = list(fallback.values())
     OUT.write_text(json.dumps({
-        "updatedAt": datetime.now(TZ).isoformat(timespec="seconds"),
+        "updatedAt": now.isoformat(timespec="seconds"),
         "count": len(coupons),
         "coupons": coupons,
     }, ensure_ascii=False, indent=1), encoding="utf-8")
+    # 優惠內容實質變更（不含 updatedAt）才更新 sitemap 首頁 lastmod
+    def _norm(rows):
+        return sorted(json.dumps(r, ensure_ascii=False, sort_keys=True) for r in rows)
+    if _norm(old_coupons) != _norm(coupons):
+        update_sitemap_home_lastmod(now.date().isoformat())
     CHECKPOINT.unlink(missing_ok=True)
     print(f"已寫入 {OUT}")
     return 0

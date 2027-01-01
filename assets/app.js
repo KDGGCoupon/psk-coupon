@@ -1044,6 +1044,7 @@ function wireShareResults() {
 }
 
 function render() {
+  if (dataLoaded) { const ssr = document.getElementById("ssrSummary"); if (ssr) ssr.remove(); } // SEO P0 水合：互動清單接手後移除 SSR 摘要，避免重複
   renderChips();
   renderTopBars();
   const { list, before } = filtered();
