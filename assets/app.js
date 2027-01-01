@@ -787,7 +787,7 @@ async function init() {
       .map((c) => { c.items = fixDeliveryText(c.items); return ensureParsed(c); });
     const d = new Date(data.updatedAt);
     $("#metaInfo").textContent =
-      `目前共有 ${ALL.length} 張優惠券・更新於 ${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
+      `共 ${ALL.length} 張優惠券・更新於 ${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
   } catch {
     $("#metaInfo").textContent = "資料載入失敗，請重新整理";
   }
