@@ -1,12 +1,6 @@
 "use strict";
 const $ = (s) => document.querySelector(s);
 
-const PROMOS = [
-  { text: "ShopBack 現金回饋，註冊再拿 NT$50（推薦連結）",
-    url: "https://app.shopback.com/LSrhtH7f88b" },
-  { text: "PK 雙饗卡輸入 0XW2PD，領雙品牌優惠券（推薦連結）",
-    url: "https://pkcardtw.app.link?%24identity_id=1608322900493404806&Channel=member&Feature=invite&Campaign=app_invite_experiment&Type=0&Duration=0&source=android&data=eyIkY2Fub25pY2FsX2lkZW50aWZpZXIiOiJpbnZpdGVcLzBYVzJQRCIsIiRwdWJsaWNseV9pbmRleGFibGUiOiJ0cnVlIiwicmVmZXJyYWxVc2VyTmFtZSI6IiIsInJlZmVycmFsQ29kZSI6IjBYVzJQRCIsImludml0ZSI6InRydWUifQ%3D%3D&openExternalBrowser=1" },
-];
 
 // 篩選分類（使用者定案 2026-12-25）：1怎麼吃 2比薩種類 3小菜種類 4送飲料 5優惠型態 6價格 7排除
 // 邏輯：同組（子組）內多選是「或」，跨組是「且」；排除組是「都不要」；送飲料/價格為單選。
@@ -732,39 +726,9 @@ function render() {
   persistLastFilter();
 }
 
-function initBanner() {
-  if (localStorage.getItem("promoBannerClosed")) return;
-  const banner = $("#promoBanner"), link = $("#bannerLink"), dots = $("#bannerDots");
-  banner.hidden = false;
-  let idx = 0, timer;
-  PROMOS.forEach((_, i) => {
-    const d = document.createElement("button");
-    d.setAttribute("aria-label", "顯示第 " + (i + 1) + " 則推薦");
-    d.onclick = () => { show(i); restart(); };
-    dots.append(d);
-  });
-  function show(i) {
-    idx = i;
-    link.textContent = PROMOS[i].text;
-    link.href = PROMOS[i].url;
-    [...dots.children].forEach((d, j) => d.classList.toggle("active", j === i));
-  }
-  function restart() {
-    clearInterval(timer);
-    if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
-      timer = setInterval(() => show((idx + 1) % PROMOS.length), 6000);
-  }
-  banner.addEventListener("mouseenter", () => clearInterval(timer));
-  banner.addEventListener("mouseleave", restart);
-  $("#bannerClose").onclick = () => {
-    banner.hidden = true;
-    localStorage.setItem("promoBannerClosed", "1");
-  };
-  show(0); restart();
-}
 
 async function init() {
-  initBanner(); wireCommonControls(); restoreInitialFilter();
+  wireCommonControls(); restoreInitialFilter();
   $("#searchInput").addEventListener("input", (e) => {
     state.q = e.target.value.trim(); state.shown = PAGE; render();
   });
