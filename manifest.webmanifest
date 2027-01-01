@@ -1,0 +1,19 @@
+{
+  "name": "PSK 必省客｜必勝客優惠代碼整理",
+  "short_name": "必勝客券",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#c8102e",
+  "lang": "zh-Hant",
+  "description": "必勝客官網全部優惠代碼一次查：搜餐點、篩品項、分外帶外送，一鍵複製代碼點餐。",
+  "icons": [
+    {
+      "src": "/assets/logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

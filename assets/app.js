@@ -593,9 +593,10 @@ function detailEl(c) {
 function shareCouponText(c) {
   const price = c.price != null ? "$" + c.price + (c.priceNote === "起" ? " 起" : "") : "價格依所選商品而定";
   const title = (c.name || "").replace(/\s+/g, " ").trim();
+  const deal = (c.priceNote && c.priceNote !== "起") ? c.priceNote + "・" : "";
   return [
-    `PSK 必省客｜必勝客優惠代碼 ${c.code}`,
-    title ? `${price}・${title}` : price,
+    `${deal}${price}・代碼 ${c.code}`,
+    title ? `必勝客 ${title}` : "必勝客優惠代碼（PSK 必省客）",
     "https://psk.kdggcoupon.com/?q=" + encodeURIComponent(c.code),
   ].join("\n");
 }
@@ -613,7 +614,8 @@ function pocketShareText() {
     if (name.length > 26) name = name.slice(0, 26) + "…";
     const notes = [isWeekdayOnly(c) ? (IS_HOLIDAY_TODAY ? "平日限定・今天假日不適用" : "平日限定") : "",
       c.endDate ? "至 " + c.endDate : ""].filter(Boolean).join("・");
-    lines.push(`• ${code} ${price}${name ? " " + name : ""}${notes ? "（" + notes + "）" : ""}`);
+    const deal = (c.priceNote && c.priceNote !== "起") ? c.priceNote + "・" : "";
+    lines.push(`• ${deal}${price}・代碼 ${code}${name ? " " + name : ""}${notes ? "（" + notes + "）" : ""}`);
   }
   lines.push("https://psk.kdggcoupon.com/");
   return lines.join("\n");
