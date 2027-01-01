@@ -33,7 +33,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-NT3RM3GWL1"></script>
 <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());gtag('config','G-NT3RM3GWL1');</script>
-<link rel="stylesheet" href="assets/style.css?v=0806246219">
+<link rel="stylesheet" href="assets/style.css?v=338173b687">
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"PSK 必省客","url":"https://psk.kdggcoupon.com/"}</script>
 <link rel="icon" href="/assets/logo.png" type="image/png">
 </head>
@@ -92,16 +92,19 @@ overlay.querySelector('#favClose').addEventListener('click',close);
 overlay.addEventListener('click',function(e){if(e.target===overlay)close();});
 document.addEventListener('keydown',function(e){if(e.key==='Escape')close();});
 overlay.querySelector('#favInstall').addEventListener('click',function(){trackFav('add_favorite_install');if(deferred){deferred.prompt();deferred=null;close();}});
-function copyUrl(done){
- if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(url).then(function(){done(true);},function(){fallback();});}
+function copyUrl(done,target){
+ var copyTarget=target||url;
+ if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(copyTarget).then(function(){done(true);},function(){fallback();});}
  else fallback();
- function fallback(){var ta=document.createElement('textarea');ta.value=url;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();var ok=false;try{ok=document.execCommand('copy');}catch(e){}document.body.removeChild(ta);done(ok);}
+ function fallback(){var ta=document.createElement('textarea');ta.value=copyTarget;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();var ok=false;try{ok=document.execCommand('copy');}catch(e){}document.body.removeChild(ta);done(ok);}
 }
 overlay.querySelector('#favCopy').addEventListener('click',function(){trackFav('add_favorite_copy');copyUrl(function(ok){showToast(ok?'✅ 網址複製成功！貼到 Safari／Chrome／Edge 開啟後就能加入我的最愛':'複製失敗，請長按下方網址手動複製');});});
 overlay.querySelector('#favShare').addEventListener('click',function(){trackFav('add_favorite_share');
- var data={title:document.title,text:document.title,url:url};
+ if(typeof gtag==='function')gtag('event','share_click',{site:location.hostname,content_type:'home',content_id:'home',campaign:'2027jan_psk_home'});
+ var shareUrl=url+'?utm_source=share&utm_medium=community&utm_campaign=2027jan_psk_home';
+ var data={title:document.title,text:document.title,url:shareUrl};
  if(navigator.share){navigator.share(data).catch(function(){});}
- else{copyUrl(function(ok){showToast(ok?'✅ 網址已複製，可以貼給朋友了':'複製失敗，請長按下方網址手動複製');});}
+ else{copyUrl(function(ok){showToast(ok?'✅ 網址已複製，可以貼給朋友了':'複製失敗，請長按下方網址手動複製');},shareUrl);}
 });
 })();
 </script>
@@ -151,8 +154,12 @@ overlay.querySelector('#favShare').addEventListener('click',function(){trackFav(
 
   <div class="result-row" id="resultRow">
     <span id="resultCount"></span>
-    <button id="clearAll" hidden>清除全部</button>
+    <span class="result-actions">
+      <button id="shareResults" type="button">🔗 分享目前結果</button>
+      <button id="clearAll" hidden>清除全部</button>
+    </span>
   </div>
+  <div id="sharedNotice" class="shared-notice" role="status" hidden></div>
 
   <p class="validity-note">📅 效期說明：多數優惠券官網未提供確切效期，以官網與門市為準；有確切效期會標在卡片上。</p>
   <div class="cards" id="cards"></div>
@@ -189,7 +196,7 @@ overlay.querySelector('#favShare').addEventListener('click',function(){trackFav(
   <p>本站為非官方整理站，與必勝客（富利餐飲）無關。資料來自必勝客官網系統，每日自動更新；實際價格（多為「起」價，升級口味/餅皮另加價）、供應時段與門市接受情形以必勝客官方公告與門市為準。各項優惠不得併用。</p>
 </footer>
 
-<script src="assets/app.js?v=307c00aca7"></script>
+<script src="assets/app.js?v=941a31e4ee"></script>
 <button id="backTop" type="button" aria-label="回到最上方">⬆ 回到最上方</button>
 <script>(function(){var b=document.getElementById('backTop'),lastY=window.scrollY,timer=null;
 function hide(){b.classList.remove('show');}

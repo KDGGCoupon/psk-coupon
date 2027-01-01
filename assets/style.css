@@ -345,3 +345,19 @@ button{min-height:44px}
 .hot-guides-links{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .hot-guides-links a{display:flex;align-items:center;min-height:44px;padding:8px 12px;background:#fff;border:1.5px solid #e0b4ba;border-radius:12px;color:var(--red);font-size:14.5px;font-weight:800;text-decoration:none;line-height:1.35;box-sizing:border-box}
 .cross-tip a{display:inline-flex;align-items:center;min-height:44px}
+
+/* ===== 成長規格第3節：可分享落地網址／失效提示／手動複製 ===== */
+.result-row{flex-wrap:wrap;gap:8px}
+.result-actions{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
+#shareResults{min-height:44px;border:1.5px solid var(--red);background:var(--red);color:#fff;border-radius:999px;padding:6px 14px;font-weight:800;cursor:pointer}
+.shared-notice{background:#e8f5ee;border:1.5px solid #8fceaa;border-radius:12px;padding:10px 12px;margin:0 0 10px}
+.shared-notice.warn{background:#fff8e6;border-color:#f0d48a}
+.shared-notice-text{margin:0;font-size:14.5px;font-weight:700;line-height:1.55;color:#222}
+.shared-notice-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:9px}
+.shared-notice-actions button{min-height:44px;border:1.5px solid var(--red);background:#fff;color:var(--red);border-radius:999px;padding:8px 16px;font-size:14.5px;font-weight:900;cursor:pointer}
+.shared-badge{display:inline-block;background:#146c2e;color:#fff;border-radius:999px;padding:4px 11px;font-size:13.5px;font-weight:900;margin:0 6px 7px 0}
+.card.shared-target{border:3px solid #146c2e;box-shadow:0 6px 18px rgba(20,108,46,.18)}
+.manual-copy-card{max-width:430px}
+.manual-copy-card h3{margin:0 0 6px}
+.manual-copy-card p{margin:0 0 10px;line-height:1.55;color:#444}
+.manual-copy-text{width:100%;box-sizing:border-box;border:1.5px solid #bbb;border-radius:10px;padding:10px;font-size:14px;line-height:1.5;resize:vertical;margin-bottom:12px}

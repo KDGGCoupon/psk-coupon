@@ -65,6 +65,10 @@ const state = { q: "", sel: {}, day: null, sort: "featured", dedupe: true, shown
 const openGroups = new Set(window.innerWidth >= 768 ? ["1. 怎麼吃", "2. 比薩種類"] : []); // 手機預設全收合，桌面展開前兩區
 for (const g of GROUPS) state.sel[g.id] = new Set();
 let ALL = [];
+let dataLoaded = false;
+// 分享連結落地：?code=代碼（單券）／?q=關鍵字（搜尋）／?quick=快速組合／?f=篩選條件
+let sharedCode = null;
+let sharedLanding = null; // { type: "coupon"|"search"|"filter"|"invalid", label?: string }
 
 // 官網券內文仍有舊外送門檻；現行規則為實付滿 $3,000 免外送費，未滿收 $49。
 const fixDeliveryText = (t) => (t || "").replace(
@@ -210,7 +214,8 @@ function deduped(list) {
 
 function filtered() {
   let list = ALL;
-  if (state.q) {
+  if (sharedCode) list = list.filter((c) => c.code === sharedCode);
+  else if (state.q) {
     const q = state.q.toLowerCase();
     list = list.filter((c) => hay(c).toLowerCase().includes(q) || c.code.includes(q));
   }
@@ -256,7 +261,7 @@ function chip(label, active, onClick, count, cls) {
   const b = document.createElement("button");
   b.className = "chip" + (active ? " active" : "") + (cls ? " " + cls : "");
   b.innerHTML = label + (count != null ? `<small>${count}</small>` : "");
-  b.onclick = () => { onClick(); state.shown = PAGE; render(); };
+  b.onclick = () => { sharedCode = null; sharedLanding = null; onClick(); state.shown = PAGE; render(); };
   return b;
 }
 
@@ -302,12 +307,105 @@ function encodeFilter(snap) {
   return btoa(unescape(encodeURIComponent(JSON.stringify(snap)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 function decodeFilter(v) {
-  try { return JSON.parse(decodeURIComponent(escape(atob(v.replace(/-/g, "+").replace(/_/g, "/"))))); }
-  catch { return null; }
+  try {
+    let b64 = String(v || "").replace(/-/g, "+").replace(/_/g, "/");
+    while (b64.length % 4) b64 += "=";
+    return JSON.parse(decodeURIComponent(escape(atob(b64))));
+  } catch { return null; }
 }
-function filterShareUrl(snap) {
-  const u = new URL(location.href); u.searchParams.set("f", encodeFilter(snap)); u.hash = "";
+// 只接受本站認得的篩選值；口袋名單是個人收藏，不能當分享條件（對方打開會看到自己的）
+function sanitizeSnapshot(s) {
+  if (!s || typeof s !== "object" || Array.isArray(s)) return null;
+  if (s.quick === "pocket") return null;
+  const sel = {};
+  for (const g of GROUPS) {
+    const raw = s.sel && Array.isArray(s.sel[g.id]) ? s.sel[g.id] : [];
+    const valid = new Set(g.options.map((o) => o[0]));
+    sel[g.id] = [...new Set(raw.filter((v) => typeof v === "string" && valid.has(v)))];
+  }
+  return {
+    q: typeof s.q === "string" ? s.q.trim().slice(0, 100) : "",
+    sel,
+    day: ["weekday", "holiday"].includes(s.day) ? s.day : null,
+    sort: SORTS.some(([, v]) => v === s.sort) ? s.sort : "featured",
+    quick: QUICK.some((q) => q.id === s.quick && !q.pocket) ? s.quick : null,
+    dedupe: s.dedupe !== false,
+  };
+}
+const SHARE_BASE = "https://psk.kdggcoupon.com/";
+const SLUG_WORDS = { "海鮮": "seafood", "夏威夷": "hawaiian", "總匯": "supreme", "買一送一": "bogo",
+  "大比薩": "large", "個人": "personal", "外帶": "pickup", "外送": "delivery", "平日": "weekday",
+  "假日": "holiday", "芝心": "cheese", "烤雞": "chicken", "飲料": "drink", "半價": "halfprice" };
+function slugContent(text) {
+  const t = String(text || "").trim();
+  for (const [word, slug] of Object.entries(SLUG_WORDS)) if (t.includes(word)) return slug;
+  const ascii = t.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+  if (ascii) return ascii.slice(0, 40);
+  let h = 0; for (const ch of t) h = ((h * 31) + ch.codePointAt(0)) >>> 0;
+  return "x" + h.toString(36);
+}
+function withShareUtm(url, content) {
+  const u = new URL(url, SHARE_BASE);
+  u.searchParams.set("utm_source", "share");
+  u.searchParams.set("utm_medium", "community");
+  u.searchParams.set("utm_campaign", "2027jan_psk_" + content);
   return u.toString();
+}
+function trackShare(contentType, contentId, content) {
+  if (typeof gtag === "function")
+    gtag("event", "share_click", { site: location.hostname, content_type: contentType,
+      content_id: contentId, campaign: "2027jan_psk_" + content });
+}
+function showManualCopy(text) {
+  document.querySelector(".manual-copy-modal")?.remove();
+  const box = document.createElement("div"); box.className = "report-modal manual-copy-modal";
+  box.innerHTML = `<div class="report-card manual-copy-card" role="dialog" aria-modal="true" aria-label="手動複製分享內容">
+    <h3>複製失敗，請手動複製</h3>
+    <p>長按下方文字全選複製（電腦可按 Ctrl／⌘ + C），再貼給朋友。</p>
+    <textarea class="manual-copy-text" readonly rows="6"></textarea>
+    <button type="button" class="report-close">關閉</button></div>`;
+  box.querySelector(".manual-copy-text").value = text;
+  document.body.append(box);
+  const ta = box.querySelector(".manual-copy-text");
+  const closeBox = () => { document.removeEventListener("keydown", onKey); box.remove(); };
+  const onKey = (e) => { if (e.key === "Escape") closeBox(); };
+  document.addEventListener("keydown", onKey);
+  box.querySelector(".report-close").onclick = closeBox;
+  box.onclick = (e) => { if (e.target === box) closeBox(); };
+  ta.focus(); ta.select();
+}
+// 複製分享文案；失敗時跳手動複製視窗，不讓使用者拿到空白
+async function copyShareText(btn, text, originalLabel) {
+  const ok = await copyText(text);
+  btn.textContent = ok ? "✅ 已複製，可貼給朋友" : "複製失敗，請手動複製";
+  if (!ok) showManualCopy(text);
+  setTimeout(() => { btn.textContent = originalLabel; }, 2200);
+  return ok;
+}
+function snapContent(snap) {
+  if (snap.quick) return "filter_" + snap.quick.toLowerCase();
+  if (snap.q && !snap.day && !Object.values(snap.sel || {}).some((a) => a.length))
+    return "search_" + slugContent(snap.q);
+  return "filter_" + slugContent(autoFilterName(snap));
+}
+// 分享網址：純搜尋用 ?q=、純快速組合用 ?quick=（好讀也耐用），混合條件用 ?f=
+function filterShareUrl(snap) {
+  if (snap && snap.quick === "pocket") return withShareUtm(SHARE_BASE, "pocket");
+  const s = sanitizeSnapshot(snap) || snap;
+  const u = new URL(SHARE_BASE);
+  const hasSel = Object.values(s.sel || {}).some((a) => a.length);
+  if (s.q && !s.quick && !s.day && !hasSel) u.searchParams.set("q", s.q);
+  else if (s.quick && !s.q && !s.day && !hasSel) u.searchParams.set("quick", s.quick);
+  else u.searchParams.set("f", encodeFilter(s));
+  return withShareUtm(u.toString(), snapContent(s));
+}
+function couponShareUrl(c) {
+  const u = new URL(SHARE_BASE);
+  u.searchParams.set("code", c.code);
+  return withShareUtm(u.toString(), "coupon_" + slugContent(c.code));
+}
+function validityText(c) {
+  return c && c.endDate ? "效期至 " + c.endDate : "效期未提供（以官網與門市為準）";
 }
 function renderSavedFilters(box) {
   if (!hasActiveFilter(snapshotState()) && !savedList().length) return;
@@ -330,16 +428,29 @@ function renderSavedFilters(box) {
     b.type = "button"; b.className = "qbtn saved-qbtn";
     b.innerHTML = "⭐ " + item.name + "<small>點一下套用常用篩選</small>";
     b.onclick = () => {
+      sharedCode = null; sharedLanding = null;
       applySnapshot(item.filters || item.snap);
-      history.replaceState(null, "", filterShareUrl(item.filters || item.snap));
+      const snap = item.filters || item.snap;
+      history.replaceState(null, "", location.pathname + "?f=" + encodeFilter(snap));
       state.shown = PAGE; render(); scrollToResults();
     };
     const actions = document.createElement("div"); actions.className = "saved-actions";
     const share = document.createElement("button"); share.type = "button"; share.textContent = "分享";
     share.onclick = async () => {
-      const url = filterShareUrl(item.filters || item.snap);
-      if (navigator.share) { try { await navigator.share({ title: document.title, url }); return; } catch {} }
-      share.textContent = (await copyText(url)) ? "已複製連結" : "複製失敗";
+      const snap = item.filters || item.snap;
+      if (snap.quick === "pocket") {
+        trackShare("pocket", "pocket", "pocket");
+        await copyShareText(share, pocketShareText(), "分享");
+        return;
+      }
+      const url = filterShareUrl(snap);
+      const text = filterShareText(snap, url);
+      trackShare(snap.q && !snap.quick ? "search" : "filter", snap.quick || "filter", snapContent(snap));
+      if (navigator.share) {
+        try { await navigator.share({ title: "必勝客優惠｜PSK 必省客", text, url }); return; }
+        catch (e) { if (e && e.name === "AbortError") return; }
+      }
+      await copyShareText(share, text, "分享");
     };
     const del = document.createElement("button"); del.type = "button"; del.textContent = "刪除";
     del.onclick = () => {
@@ -367,20 +478,54 @@ function renderSavedFilters(box) {
 }
 function restoreInitialFilter() {
   const params = new URLSearchParams(location.search);
+  const codeParam = (params.get("code") || "").trim();
+  const qParam = (params.get("q") || "").trim().slice(0, 100);
+  const quickParam = (params.get("quick") || "").trim();
   const fromUrl = params.get("f");
-  const snap = fromUrl ? decodeFilter(fromUrl)
-    : (() => { try { return JSON.parse(localStorage.getItem(LAST_KEY) || "null"); } catch { return null; } })();
-  if (snap) applySnapshot(snap);
-  const qParam = params.get("q");
-  if (qParam && !fromUrl) state.q = qParam.trim();
+  // 分享連結一律從乾淨狀態還原，不疊加這支手機上次的篩選，避免券被自己的舊條件擋掉
+  if (codeParam) {
+    if (/^[A-Za-z0-9-]{1,20}$/.test(codeParam)) {
+      sharedCode = codeParam; state.q = codeParam;
+      sharedLanding = { type: "coupon", label: codeParam };
+    } else sharedLanding = { type: "invalid", label: "這張優惠券" };
+  } else if (fromUrl) {
+    const snap = sanitizeSnapshot(decodeFilter(fromUrl));
+    if (snap) { applySnapshot(snap); sharedLanding = { type: "filter", label: autoFilterName(snap) }; }
+    else sharedLanding = { type: "invalid", label: "這組篩選" };
+  } else if (quickParam) {
+    const q = QUICK.find((x) => x.id === quickParam && !x.pocket);
+    if (q) { state.quick = q.id; sharedLanding = { type: "filter", label: q.name }; }
+    else sharedLanding = { type: "invalid", label: "這組篩選" };
+  } else if (qParam) {
+    state.q = qParam;
+    sharedLanding = { type: "search", label: qParam };
+  } else {
+    try {
+      const snap = sanitizeSnapshot(JSON.parse(localStorage.getItem(LAST_KEY) || "null"))
+        || JSON.parse(localStorage.getItem(LAST_KEY) || "null");
+      if (snap) applySnapshot(snap);
+    } catch {}
+  }
   const input = $("#searchInput"); if (input) input.value = state.q || "";
   const clear = $("#searchClear"); if (clear) clear.hidden = !state.q;
 }
 function persistLastFilter() {
-  try { localStorage.setItem(LAST_KEY, JSON.stringify(snapshotState())); } catch {}
+  // 分享落地不覆寫使用者自己上次的篩選；他動手改條件後才重新記錄
+  if (!sharedLanding) {
+    try { localStorage.setItem(LAST_KEY, JSON.stringify(snapshotState())); } catch {}
+  }
   const clear = $("#searchClear"); if (clear) clear.hidden = !state.q;
 }
+function clearAllFilters() {
+  Object.assign(state, { q: "", shown: PAGE, quick: null, day: null, sort: "featured", todayOnly: false });
+  sharedCode = null; sharedLanding = null;
+  history.replaceState(null, "", location.pathname);
+  for (const set of Object.values(state.sel)) set.clear();
+  const input = $("#searchInput"); if (input) input.value = "";
+  render();
+}
 function relaxFilters() {
+  sharedCode = null; sharedLanding = null;
   state.quick = null; state.day = null; state.todayOnly = false;
   if (state.excludes) state.excludes.clear();
   if (state.price !== undefined) state.price = null;
@@ -390,6 +535,7 @@ function relaxFilters() {
 function wireCommonControls() {
   const input = $("#searchInput"), clear = $("#searchClear");
   if (clear && input) clear.onclick = () => {
+    sharedCode = null; sharedLanding = null;
     input.value = ""; state.q = ""; state.shown = PAGE; render(); input.focus();
   };
   const jump = document.querySelector(".jump-coupons");
@@ -430,6 +576,7 @@ function renderQuick() {
     b.className = "qbtn" + (q.pocket ? " pocket-qbtn" : "") + (q.id === "big1small1" ? " long" : "") + (state.quick === q.id ? " active" : "");
     b.innerHTML = `<span class="q-label">${q.label}</span><small>${n} 張</small>`;
     b.onclick = () => {
+      sharedCode = null; sharedLanding = null;
       state.quick = state.quick === q.id ? null : q.id;
       state.shown = PAGE;
       if (typeof gtag === "function")
@@ -594,10 +741,31 @@ function shareCouponText(c) {
   const price = c.price != null ? "$" + c.price + (c.priceNote === "起" ? " 起" : "") : "價格依所選商品而定";
   const title = (c.name || "").replace(/\s+/g, " ").trim();
   const deal = (c.priceNote && c.priceNote !== "起") ? c.priceNote + "・" : "";
+  const channel = channelUncertain(c) || !c.channels.length || c.restrictions.includes("通路待確認")
+    ? "通路待確認"
+    : [c.channels.includes("pickup") ? "外帶" : "", c.channels.includes("delivery") ? "外送" : "",
+       c.channels.includes("app") ? "APP專屬" : ""].filter(Boolean).join("・");
+  const limits = [...new Set(c.restrictions.filter((r) => r !== "通路待確認"))];
+  if (holidayUnavailable(c)) limits.push("今天假日不適用");
+  const conditions = [channel, ...limits].filter(Boolean).join("・");
   return [
-    `${deal}${price}・代碼 ${c.code}`,
     title ? `必勝客 ${title}` : "必勝客優惠代碼（PSK 必省客）",
-    "https://psk.kdggcoupon.com/?q=" + encodeURIComponent(c.code),
+    `${deal}${price}・代碼 ${c.code}${conditions ? "・" + conditions : ""}`,
+    validityText(c),
+    couponShareUrl(c),
+  ].join("\n");
+}
+function filterShareText(snap, url, count) {
+  const name = autoFilterName(snap);
+  const isSearchOnly = snap.q && !snap.quick && !snap.day
+    && !Object.values(snap.sel || {}).some((a) => a.length);
+  const head = isSearchOnly
+    ? `🔎 必勝客優惠搜尋「${snap.q}」（PSK 必省客）`
+    : `🍕 必勝客優惠「${name}」（PSK 必省客）`;
+  return [
+    head + (count != null ? `共 ${count} 張` : ""),
+    "效期未提供之券以官網與門市為準；平日／假日限定請看卡片標示",
+    url,
   ].join("\n");
 }
 
@@ -607,17 +775,17 @@ function pocketShareText() {
   const lines = [`⭐ 我的口袋名單（PSK 必省客）共 ${codes.length} 張`];
   for (const code of codes) {
     const c = ALL.find((x) => x.code === code);
-    if (!c) { lines.push(`• ${code}（已過期）`); continue; }
+    if (!c) { lines.push(`• ${code}（已失效或已過期）`); continue; }
     const price = c.price != null ? "$" + c.price + (c.priceNote === "起" ? " 起" : "") : "價格依所選商品而定";
     let name = (c.name || "").replace(/\s+/g, " ").trim();
     if (name.startsWith(code)) name = name.slice(code.length).trim();
     if (name.length > 26) name = name.slice(0, 26) + "…";
     const notes = [isWeekdayOnly(c) ? (IS_HOLIDAY_TODAY ? "平日限定・今天假日不適用" : "平日限定") : "",
-      c.endDate ? "至 " + c.endDate : ""].filter(Boolean).join("・");
+      c.endDate ? "效期至 " + c.endDate : "效期未提供"].filter(Boolean).join("・");
     const deal = (c.priceNote && c.priceNote !== "起") ? c.priceNote + "・" : "";
     lines.push(`• ${deal}${price}・代碼 ${code}${name ? " " + name : ""}${notes ? "（" + notes + "）" : ""}`);
   }
-  lines.push("https://psk.kdggcoupon.com/");
+  lines.push(withShareUtm(SHARE_BASE, "pocket"));
   return lines.join("\n");
 }
 function topBar(id, cls) {
@@ -640,10 +808,9 @@ function renderTopBars() {
       b.textContent = n ? `📤 分享口袋名單（${n} 張）` : "📤 分享口袋名單（先收藏幾張券）";
       b.disabled = !n;
       b.onclick = async () => {
-        const ok = await copyText(pocketShareText());
+        trackShare("pocket", "pocket", "pocket");
         if (typeof gtag === "function") gtag("event", "pocket_share_click", { site: location.hostname, count: n });
-        b.textContent = ok ? "✅ 已複製，貼給朋友吧" : "複製失敗，請再試一次";
-        setTimeout(() => { b.textContent = `📤 分享口袋名單（${pocketList().length} 張）`; }, 2000);
+        await copyShareText(b, pocketShareText(), `📤 分享口袋名單（${pocketList().length} 張）`);
       };
       const hint = document.createElement("small"); hint.textContent = "一鍵複製代碼＋價格摘要";
       shareBar.append(b, hint);
@@ -663,6 +830,7 @@ function renderTopBars() {
       b.setAttribute("aria-pressed", String(state.todayOnly));
       b.textContent = state.todayOnly ? `✅ 只看今天可用中（${n} 張）✕ 取消` : `✅ 只看今天可用（${n} 張）`;
       b.onclick = () => {
+        sharedCode = null; sharedLanding = null;
         state.todayOnly = !state.todayOnly; state.shown = PAGE;
         if (typeof gtag === "function") gtag("event", "today_only_click", { site: location.hostname, on: state.todayOnly });
         render();
@@ -674,7 +842,9 @@ function renderTopBars() {
 
 function card(c) {
   const el = document.createElement("article");
-  el.className = "card" + (isFeatured(c) ? " featured" : "") + (holidayUnavailable(c) ? " holiday-off" : "");
+  el.className = "card" + (isFeatured(c) ? " featured" : "") + (holidayUnavailable(c) ? " holiday-off" : "")
+    + (sharedCode === c.code ? " shared-target" : "");
+  el.id = "coupon-" + c.code;
   const tags = [];
   if (c.listed) tags.push("官網上架");
   if (channelUncertain(c) || !c.channels.length || c.restrictions.includes("通路待確認")) tags.push("⚠️ 通路待確認");
@@ -685,7 +855,7 @@ function card(c) {
   if (/會員/.test(hay(c)) && !tags.some((t) => t.includes("會員"))) tags.push("會員限定");
   const isCpWeekday199 = state.quick === "cpKing" && c.code === "94199";
   el.innerHTML = `
-    ${holidayUnavailable(c) ? `<div class="holiday-off-badge">🚫 今天假日不適用（平日限定）</div>` : isCpWeekday199 ? `<div class="featured-badge">👑 CP之王・平日使用</div>` : isFeatured(c) ? `<div class="featured-badge">🔥 平日 $199 大比薩</div>` : ""}
+    ${sharedCode === c.code ? `<div class="shared-badge">🔗 分享連結的優惠券</div>` : ""}${holidayUnavailable(c) ? `<div class="holiday-off-badge">🚫 今天假日不適用（平日限定）</div>` : isCpWeekday199 ? `<div class="featured-badge">👑 CP之王・平日使用</div>` : isFeatured(c) ? `<div class="featured-badge">🔥 平日 $199 大比薩</div>` : ""}
     <div class="price-row price-first">
       ${c.price != null ? `<span class="price">$${c.price}${c.priceNote === "起" ? " 起" : ""}</span>` : `<span class="price-varies">價格依所選商品而定</span>`}
       ${c.priceNote && c.priceNote !== "起" ? `<span class="discount"></span>` : ""}
@@ -715,9 +885,8 @@ function card(c) {
   };
   const shareBtn = el.querySelector(".share-btn");
   shareBtn.onclick = async () => {
-    const ok = await copyText(shareCouponText(c));
-    shareBtn.textContent = ok ? "✅ 已複製，可貼給朋友" : "複製失敗，請手動複製代碼";
-    setTimeout(() => { shareBtn.textContent = "🔗 分享這張券"; }, 1800);
+    trackShare("coupon", c.code, "coupon_" + slugContent(c.code));
+    await copyShareText(shareBtn, shareCouponText(c), "🔗 分享這張券");
   };
   if (c.priceNote && c.priceNote !== "起") el.querySelector(".discount").textContent = c.priceNote;
   const pocketBtn = el.querySelector(".pocket-btn");
@@ -728,6 +897,7 @@ function card(c) {
   const copyCodeOnly = async () => {
     const ok = await copyText(c.code);
     codeEl.textContent = ok ? "已複製 " + c.code : c.code;
+    if (!ok) showManualCopy(c.code);
     setTimeout(() => { codeEl.textContent = c.code; }, 1400);
   };
   codeEl.onclick = copyCodeOnly;
@@ -780,6 +950,92 @@ function openReport(site,c){
   });
 }
 
+// 分享落地提示：找到直接顯示；失效／找不到給回全部與熱門入口，不讓人卡在空白頁
+function renderSharedNotice(listLength) {
+  const box = $("#sharedNotice");
+  if (!box) return;
+  box.innerHTML = ""; box.classList.remove("warn");
+  if (!sharedLanding) { box.hidden = true; return; }
+  box.hidden = false;
+  const msg = document.createElement("p"); msg.className = "shared-notice-text";
+  const actions = document.createElement("div"); actions.className = "shared-notice-actions";
+  const addAction = (label, fn) => {
+    const b = document.createElement("button"); b.type = "button"; b.textContent = label;
+    b.onclick = fn; actions.append(b);
+  };
+  const addHomeActions = () => {
+    addAction("看全部優惠", () => { clearAllFilters(); scrollToResults(); });
+    addAction("👑 看 CP之王", () => {
+      clearAllFilters(); state.quick = "cpKing";
+      history.replaceState(null, "", location.pathname + "?quick=cpKing");
+      render(); scrollToResults();
+    });
+  };
+  if (!dataLoaded) {
+    msg.textContent = "⚠️ 優惠資料載入失敗，無法確認這個分享連結是否還有效，請重新整理再試。";
+    addHomeActions();
+  } else if (sharedLanding.type === "invalid") {
+    box.classList.add("warn");
+    msg.textContent = `⚠️ ${sharedLanding.label}的分享連結已失效或格式不正確，先看目前的優惠吧。`;
+    addHomeActions();
+  } else if (sharedLanding.type === "coupon" && !listLength) {
+    box.classList.add("warn");
+    msg.textContent = `⚠️ 代碼 ${sharedLanding.label} 已失效或不在最新清單中，可能已下架。先看其他還能用的優惠：`;
+    addHomeActions();
+  } else if (!listLength) {
+    box.classList.add("warn");
+    msg.textContent = sharedLanding.type === "search"
+      ? `⚠️ 分享的搜尋「${sharedLanding.label}」目前找不到優惠，可能已下架或換了關鍵字。`
+      : `⚠️ 分享的篩選「${sharedLanding.label}」目前找不到優惠，可能已下架或條件已變更。`;
+    addHomeActions();
+  } else {
+    box.classList.remove("warn");
+    const c = sharedLanding.type === "coupon" ? ALL.find((x) => x.code === sharedCode) : null;
+    msg.textContent = sharedLanding.type === "coupon"
+      ? `🔗 已開啟分享的優惠券，代碼 ${sharedLanding.label} 直接顯示在下方。${validityText(c)}。`
+      : sharedLanding.type === "search"
+        ? `🔎 已開啟分享的搜尋「${sharedLanding.label}」，共 ${listLength} 張，直接顯示在下方。`
+        : `🔗 已開啟分享的篩選「${sharedLanding.label}」，共 ${listLength} 張，直接顯示在下方。`;
+    addAction("知道了", () => { sharedLanding = null; render(); });
+  }
+  box.append(msg);
+  if (actions.children.length) box.append(actions);
+}
+function wireShareResults() {
+  const btn = $("#shareResults");
+  if (!btn || btn.dataset.wired) return;
+  btn.dataset.wired = "1";
+  btn.onclick = async () => {
+    const original = "🔗 分享目前結果";
+    if (sharedCode) {
+      const c = ALL.find((x) => x.code === sharedCode);
+      if (c) {
+        trackShare("coupon", c.code, "coupon_" + slugContent(c.code));
+        await copyShareText(btn, shareCouponText(c), original);
+        return;
+      }
+    }
+    if (state.quick === "pocket") {
+      trackShare("pocket", "pocket", "pocket");
+      await copyShareText(btn, pocketShareText(), original);
+      return;
+    }
+    const snap = snapshotState();
+    if (!hasActiveFilter(snap)) {
+      trackShare("home", "home", "home");
+      await copyShareText(btn,
+        ["🍕 必勝客優惠代碼整理（PSK 必省客）", "效期未提供之券以官網與門市為準",
+         withShareUtm(SHARE_BASE, "home")].join("\n"), original);
+      return;
+    }
+    const url = filterShareUrl(snap);
+    const count = filtered().list.length;
+    trackShare(snap.q && !snap.quick && !snap.day ? "search" : "filter",
+      snap.quick || "filter", snapContent(snap));
+    await copyShareText(btn, filterShareText(snap, url, count), original);
+  };
+}
+
 function render() {
   renderChips();
   renderTopBars();
@@ -787,6 +1043,8 @@ function render() {
   $("#dedupeInfo").textContent = state.dedupe && before !== list.length
     ? `（${before} → ${list.length} 張）` : "";
   $("#resultCount").textContent = `共找到 ${list.length} 張優惠券`;
+  wireShareResults();
+  renderSharedNotice(list.length);
   const activeCount = (state.q ? 1 : 0) + (state.quick ? 1 : 0) + (state.day ? 1 : 0) + (state.todayOnly ? 1 : 0) +
     Object.values(state.sel).reduce((a, set) => a + set.size, 0);
   const clear = $("#clearAll");
@@ -814,11 +1072,15 @@ function render() {
   if (!list.length) {
     emptyEl.innerHTML = "";
     const msg = document.createElement("div");
-    msg.textContent = state.quick === "pocket"
-      ? (pocketList().length ? "口袋名單裡沒有符合目前搜尋／篩選的券，清除條件再看。" : "口袋名單還是空的，點券卡右上角的 ☆ 就能收藏，下次打開直接看。")
-      : "目前 0 張，條件可能太嚴格。";
+    msg.textContent = sharedLanding && sharedLanding.type === "coupon"
+      ? `代碼 ${sharedLanding.label} 已失效或不在最新清單中，請用上方按鈕看其他優惠。`
+      : sharedLanding && sharedLanding.type === "invalid"
+        ? "這個分享連結已失效或格式不正確，請用上方按鈕看目前的優惠。"
+        : state.quick === "pocket"
+          ? (pocketList().length ? "口袋名單裡沒有符合目前搜尋／篩選的券，清除條件再看。" : "口袋名單還是空的，點券卡右上角的 ☆ 就能收藏，下次打開直接看。")
+          : "目前 0 張，條件可能太嚴格。";
     emptyEl.append(msg);
-    if (state.quick !== "pocket") {
+    if (state.quick !== "pocket" && !(sharedLanding && ["coupon", "invalid"].includes(sharedLanding.type))) {
       const relax = document.createElement("button"); relax.type = "button";
       relax.textContent = "放寬條件再找"; relax.onclick = relaxFilters; emptyEl.append(relax);
     }
@@ -830,18 +1092,13 @@ function render() {
 async function init() {
   wireCommonControls(); restoreInitialFilter();
   $("#searchInput").addEventListener("input", (e) => {
+    sharedCode = null; sharedLanding = null;
     state.q = e.target.value.trim(); state.shown = PAGE; render();
   });
   $("#dedupeToggle").addEventListener("change", (e) => {
     state.dedupe = e.target.checked; state.shown = PAGE; render();
   });
-  $("#clearAll").onclick = () => {
-    Object.assign(state, { q: "", shown: PAGE, quick: null, day: null, sort: "featured", todayOnly: false });
-    history.replaceState(null, "", location.pathname);
-    for (const set of Object.values(state.sel)) set.clear();
-    $("#searchInput").value = "";
-    render();
-  };
+  $("#clearAll").onclick = clearAllFilters;
   $("#loadMore").onclick = () => { state.shown += PAGE; render(); };
   try {
     const res = await fetch("data/coupons.json",{cache:"no-cache"});
@@ -849,6 +1106,7 @@ async function init() {
     const EXPIRED_CODES = new Set(["16430","16431","16432","16184","16185","16186"]); // LINE購物至2026/12/30，Cue查證已過期下架
     ALL = (data.coupons || []).filter((c) => !EXPIRED_CODES.has(String(c.code)))
       .map((c) => { c.items = fixDeliveryText(c.items); return ensureParsed(c); });
+    dataLoaded = true;
     const d = new Date(data.updatedAt);
     $("#metaInfo").textContent =
       `共 ${ALL.length} 張優惠券・更新於 ${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
@@ -856,5 +1114,6 @@ async function init() {
     $("#metaInfo").textContent = "資料載入失敗，請重新整理";
   }
   render();
+  if (sharedLanding) scrollToResults();
 }
 init();
