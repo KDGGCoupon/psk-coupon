@@ -870,7 +870,7 @@ function card(c) {
     <div class="tags">${tags.map((t) => `<span class="tag${t.includes("待確認") ? " warn" : ""}">${t}</span>`).join("")}</div>
     <div class="code-row"><button class="code" type="button" title="點一下複製代碼">${c.code}</button></div>
     ${c._altCodes && c._altCodes.length ? `<div class="alt-codes">同內容備用代碼：${c._altCodes.map((code) => `<button type="button" data-alt-code="${code}">${code}</button>`).join("")}</div>` : ""}
-    <button class="order-btn">複製代碼並前往點餐 ↗</button>
+    <button class="order-btn">${holidayUnavailable(c) ? "複製代碼（平日再用）" : "複製代碼並前往點餐 ↗"}</button>
     <div class="card-actions"><button class="share-btn" type="button">🔗 分享這張券</button><button class="report-btn" type="button">優惠碼不能用？點此回報</button></div>`;
   el.querySelector(".card-name").textContent = c.name || c.code; el.querySelector(".card-name").title = c.name || c.code;
   el.querySelector(".items").textContent = cleanDisplayItems(c.items);
@@ -908,6 +908,13 @@ function card(c) {
   el.querySelector(".report-btn").onclick = () => openReport("PSK", c);
   const orderBtn = el.querySelector(".order-btn");
   orderBtn.onclick = async () => {
+    if (holidayUnavailable(c)) {
+      const okOff = await copyText(c.code);
+      orderBtn.textContent = okOff ? "已複製 " + c.code + "（平日再用）" : "複製失敗，請長按代碼複製";
+      if (!okOff) showManualCopy(c.code);
+      setTimeout(() => { orderBtn.textContent = "複製代碼（平日再用）"; }, 1800);
+      return;
+    }
     const ok = await copyText(c.code);
     if (ok) {
       orderBtn.innerHTML = "直接開啟這張券 ✓<small>代碼 " + c.code + " 已複製備用</small>";

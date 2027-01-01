@@ -361,3 +361,9 @@ button{min-height:44px}
 .manual-copy-card h3{margin:0 0 6px}
 .manual-copy-card p{margin:0 0 10px;line-height:1.55;color:#444}
 .manual-copy-text{width:100%;box-sizing:border-box;border:1.5px solid #bbb;border-radius:10px;padding:10px;font-size:14px;line-height:1.5;resize:vertical;margin-bottom:12px}
+
+/* ===== R10 2027-01-02：holiday-off CTA 次要灰框＋頁尾膠囊縮字 ===== */
+.card.holiday-off .order-btn{background:#fff;color:#666;border:1.5px solid #bbb;box-shadow:none}
+.card.holiday-off .order-btn.done{background:#e8e8e8;color:#555}
+.hot-guides-links a{font-size:13.5px;padding:8px 10px;white-space:nowrap}
+@media(max-width:360px){.hot-guides-links a{font-size:13px;padding:8px 8px}}
