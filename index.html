@@ -170,7 +170,7 @@ overlay.querySelector('#favShare').addEventListener('click',function(){trackFav(
 function hide(){b.classList.remove('show');}
 window.addEventListener('scroll',function(){var y=window.scrollY,dy=y-lastY;lastY=y;
  if(y<=600||dy>8){hide();clearTimeout(timer);return;}
- if(dy<-8){b.classList.add('show');clearTimeout(timer);timer=setTimeout(hide,4000);}
+ if(dy<-8){b.classList.add('show');clearTimeout(timer);timer=setTimeout(hide,2200);}
 },{passive:true});
 b.addEventListener('click',function(){hide();window.scrollTo({top:0,behavior:'smooth'});});})();</script>
 </body>
