@@ -239,3 +239,61 @@ details.collapsible>summary{min-height:44px}
   .jump-coupons{padding:13px 10px}
   .result-row{margin:12px 2px 8px}
 }
+
+/* ===== R3 2027-01-01：回頂膠囊／搜尋×／首屏壓縮／展開排版／44px／單券分享 ===== */
+/* 1) 回頂鈕方案A：底部置中膠囊，往上滑才浮現，不遮右上☆ */
+#backTop{position:fixed;left:50%;right:auto!important;bottom:calc(84px + env(safe-area-inset-bottom))!important;transform:translate(-50%,16px);z-index:9998;width:auto!important;height:48px!important;min-height:48px;padding:0 22px;border:2px solid #fff;border-radius:999px;background:#c8102e;color:#fff;font-size:16px!important;font-weight:900;line-height:1;box-shadow:0 8px 22px rgba(0,0,0,.4);cursor:pointer;opacity:0!important;pointer-events:none;transition:opacity .25s,transform .25s;white-space:nowrap}
+#backTop.show{opacity:.96!important;pointer-events:auto;transform:translate(-50%,0)}
+@media(min-width:721px){#backTop{bottom:calc(24px + env(safe-area-inset-bottom))!important}}
+/* 2) 隱藏搜尋原生×（只留自製清除鈕） */
+input[type="search"]::-webkit-search-cancel-button,input[type="search"]::-webkit-search-decoration{-webkit-appearance:none;appearance:none;display:none}
+input[type="search"]::-ms-clear{display:none;width:0;height:0}
+/* 6) 觸控目標一律 >=44px */
+button{min-height:44px}
+.intro-group>summary{display:flex;align-items:center;min-height:44px;cursor:pointer}
+.share-btn{min-height:44px;border:1.5px solid #e0a3ad;background:#fff5f6;color:#8f0a22;border-radius:999px;padding:8px 16px;font-size:14px;font-weight:800;cursor:pointer}
+.card-actions{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;margin-top:6px}
+.card-actions .report-btn{margin:0}
+/* 5) 展開內文排版 */
+.card.expanded .items{display:none}
+.items-detail{margin:6px 0 2px}
+.detail-main{margin:0 0 7px}
+.detail-head{font-size:15px;font-weight:800;line-height:1.45;color:#222;overflow-wrap:anywhere}
+.detail-options{margin:3px 0 0;padding-left:26px;font-size:14.5px;line-height:1.55;color:#333}
+.detail-options li{margin:1px 0;overflow-wrap:anywhere}
+.detail-notes{margin-top:8px;padding-top:7px;border-top:1px dashed #ddd;font-size:12px;line-height:1.55;color:#888;overflow-wrap:anywhere}
+/* 4) 首屏壓縮：header 單列化＋快速組合 4 欄 */
+.top-tools{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:start;margin:6px 0}
+.top-tools .intro-group{margin:0;background:#fff;border:1px solid var(--line);border-radius:12px;padding:0 12px}
+.top-tools .intro-group[open]{grid-column:1/-1;padding-bottom:10px}
+.top-tools .dedupe-row{margin:0;min-height:44px;font-size:14px}
+.quick-btns{grid-template-columns:repeat(4,1fr);gap:6px}
+.qbtn{min-height:54px;font-size:14px;padding:6px 2px}
+.qbtn small{font-size:11.5px}
+.saved-cell,.save-filter-btn{grid-column:span 2}
+.pocket-row{margin:6px 0 4px}
+.pocket-row .pocket-qbtn{min-height:44px;font-size:15px;padding:6px 14px}
+@media(max-width:767px){
+  .site-header{padding:8px 10px 7px}
+  .brand{margin-bottom:3px;padding:2px 12px 2px 8px;gap:7px}
+  .brand-logo{width:36px;height:36px}
+  .brand-name{flex-direction:row;align-items:baseline;gap:6px}
+  .brand-en{font-size:19px;letter-spacing:2px}
+  .brand-zh{font-size:15px;letter-spacing:3px}
+  .site-header h1{display:inline;font-size:19px;letter-spacing:1px}
+  .subtitle{display:inline;font-size:13px;margin-left:8px}
+  .sister{margin-top:3px;gap:5px}
+  .sister a{min-height:44px;font-size:12.5px;padding:2px 9px}
+  .fav-wrap{display:inline-block;margin:3px 0 0 5px!important;vertical-align:middle}
+  #favBtn{min-height:44px;padding:5px 14px!important;font-size:14px!important}
+  .meta{margin-top:3px;font-size:11.5px}
+  .banner{padding:5px 54px 2px 14px}
+  .banner-dots{margin-top:-8px;margin-bottom:-12px}
+  main{padding-top:6px}
+  .searchbar{padding:4px 0}
+  .searchbar input{padding-top:10px;padding-bottom:10px;font-size:16px}
+  .filter-group h2{margin-bottom:5px;font-size:14px}
+  .jump-coupons{padding:12px 10px;font-size:17px;margin:8px 0}
+  details.collapsible{margin:6px 0}
+  details.collapsible>summary{padding:9px 14px;font-size:15px}
+}

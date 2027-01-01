@@ -345,10 +345,13 @@ function renderSavedFilters(box) {
   }
 }
 function restoreInitialFilter() {
-  const fromUrl = new URLSearchParams(location.search).get("f");
+  const params = new URLSearchParams(location.search);
+  const fromUrl = params.get("f");
   const snap = fromUrl ? decodeFilter(fromUrl)
     : (() => { try { return JSON.parse(localStorage.getItem(LAST_KEY) || "null"); } catch { return null; } })();
   if (snap) applySnapshot(snap);
+  const qParam = params.get("q");
+  if (qParam && !fromUrl) state.q = qParam.trim();
   const input = $("#searchInput"); if (input) input.value = state.q || "";
   const clear = $("#searchClear"); if (clear) clear.hidden = !state.q;
 }
@@ -482,7 +485,13 @@ function renderChips() {
 
 async function copyText(t) {
   try { await navigator.clipboard.writeText(t); return true; }
-  catch { return false; }
+  catch {
+    const ta = document.createElement("textarea");
+    ta.value = t; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    let ok = false; try { ok = document.execCommand("copy"); } catch {}
+    ta.remove(); return ok;
+  }
 }
 
 function cleanDisplayItems(t){
@@ -491,6 +500,75 @@ function cleanDisplayItems(t){
   while(s.endsWith("）")&&s.split("）").length>s.split("（").length)s=s.slice(0,-1).trimEnd();
   return s;
 }
+
+// 展開內文排版：主餐/搭配口味分行條列，固定條款退小字
+function formatDetail(raw) {
+  let s = cleanDisplayItems(fixDeliveryText(raw || ""));
+  const noteMark = s.search(/\(因比|（因比|\*外送服務|外送服務為限區|實際供應以門市|必勝客保有|各項優惠|優惠不得併用|不得併用|一筆訂單限|造成不[便敬]請見諒|！第一個|!第一個/);
+  let notes = [];
+  if (noteMark >= 0) {
+    const tail = s.slice(noteMark); s = s.slice(0, noteMark);
+    notes = tail.replace(/^[*＊\s]+/, "").split(/[。；;]/)
+      .map((t) => t.replace(/^[（()）*＊\s]+|[）)]$/g, "").trim()).filter((t) => t.length > 3);
+    notes = [...new Set(notes)].slice(0, 6);
+  }
+  s = s.split(/=NT\$|=\$|＝NT\$|＝\$/)[0].trim().replace(/[。\s]+$/, "");
+  const lines = [];
+  for (const seg0 of s.split(/[+＋]/)) {
+    const seg = seg0.trim().replace(/[。\s]+$/, "");
+    if (!seg) continue;
+    const colon = seg.search(/[:：]/);
+    if (colon > 0) {
+      const title = seg.slice(0, colon).trim();
+      const opts = seg.slice(colon + 1).split("或").map((t) => t.trim()).filter(Boolean);
+      lines.push({ title, options: opts.length > 1 ? opts : [] , single: opts.length === 1 ? opts[0] : ""});
+    } else if (seg.includes("或")) {
+      const choose = (seg.match(/[（(](\d+選\d+)[）)]/) || [])[1] || "";
+      const opts = seg.replace(/[（(]\d+選\d+[）)]/, "").split("或").map((t) => t.trim()).filter(Boolean);
+      lines.push({ title: choose ? `可選其一（${choose}）` : "可選其一", options: opts, single: "" });
+    } else {
+      lines.push({ title: seg, options: [], single: "" });
+    }
+  }
+  return { lines, notes };
+}
+function detailEl(c) {
+  const { lines, notes } = formatDetail(c.items);
+  const box = document.createElement("div"); box.className = "items-detail"; box.hidden = true;
+  lines.forEach((ln, i) => {
+    const row = document.createElement("div"); row.className = "detail-main";
+    const icon = /比薩|披薩/.test(ln.title) ? "🍕 " : i === 0 ? "🎁 " : "➕ ";
+    const head = document.createElement("div"); head.className = "detail-head";
+    head.textContent = icon + ln.title + (ln.single ? "：" + ln.single : "");
+    row.append(head);
+    if (ln.options.length) {
+      const ul = document.createElement("ul"); ul.className = "detail-options";
+      for (const o of ln.options) { const li = document.createElement("li"); li.textContent = o; ul.append(li); }
+      row.append(ul);
+    }
+    box.append(row);
+  });
+  if (notes.length) {
+    const n = document.createElement("div"); n.className = "detail-notes";
+    n.textContent = notes.join("。") + "。";
+    box.append(n);
+  }
+  return box;
+}
+function shareCouponText(c) {
+  const price = c.price != null ? "$" + c.price + (c.priceNote === "起" ? " 起" : "") : "價格依所選商品而定";
+  const parts = [
+    `PSK 必省客｜必勝客優惠代碼 ${c.code}`,
+    `${price}・${c.name || ""}`,
+    "內容：" + formatDetail(c.items).lines.map((ln) =>
+      ln.title + (ln.single ? "：" + ln.single : "") +
+      (ln.options.length ? "：" + ln.options.join("或") : "")).join("＋"),
+  ];
+  if (c.endDate) parts.push("效期至 " + c.endDate);
+  parts.push("https://psk.kdggcoupon.com/?q=" + encodeURIComponent(c.code));
+  return parts.join("\n");
+}
+
 function card(c) {
   const el = document.createElement("article");
   el.className = "card" + (isFeatured(c) ? " featured" : "");
@@ -514,19 +592,29 @@ function card(c) {
     ${(c.endDate || isCpWeekday199) ? `<div class="dates-row${c.endDate ? "" : " muted"}">${c.endDate ? `📅 效期至 ${c.endDate}` : ""}${c.endDate && isCpWeekday199 ? "・" : ""}${isCpWeekday199 ? "⚠️ 平日使用，週末不適用" : ""}</div>` : ""}
     <div class="card-name"></div>
     <p class="items"></p>
-    ${((c.name || "").length > 28 || (c.items || "").length > 55) ? `<button class="expand-btn" type="button" aria-expanded="false">展開全文 ▾</button>` : ""}
+    <div class="detail-slot"></div>
+    ${((c.name || "").length > 28 || (c.items || "").length > 40 || /[+＋或]/.test(c.items || "")) ? `<button class="expand-btn" type="button" aria-expanded="false">展開全文 ▾</button>` : ""}
     <div class="tags">${tags.map((t) => `<span class="tag${t.includes("待確認") ? " warn" : ""}">${t}</span>`).join("")}</div>
     <div class="code-row"><button class="code" type="button" title="點一下複製代碼">${c.code}</button></div>
     ${c._altCodes && c._altCodes.length ? `<div class="alt-codes">同內容備用代碼：${c._altCodes.map((code) => `<button type="button" data-alt-code="${code}">${code}</button>`).join("")}</div>` : ""}
     <button class="order-btn">複製代碼並前往點餐 ↗</button>
-    <button class="report-btn" type="button">優惠碼不能用？點此回報</button>`;
+    <div class="card-actions"><button class="share-btn" type="button">🔗 分享這張券</button><button class="report-btn" type="button">優惠碼不能用？點此回報</button></div>`;
   el.querySelector(".card-name").textContent = c.name || c.code; el.querySelector(".card-name").title = c.name || c.code;
   el.querySelector(".items").textContent = cleanDisplayItems(c.items);
+  const detail = detailEl(c);
+  el.querySelector(".detail-slot").append(detail);
   const expandBtn = el.querySelector(".expand-btn");
   if (expandBtn) expandBtn.onclick = () => {
     const open = el.classList.toggle("expanded");
+    detail.hidden = !open;
     expandBtn.textContent = open ? "收起全文 ▴" : "展開全文 ▾";
     expandBtn.setAttribute("aria-expanded", String(open));
+  };
+  const shareBtn = el.querySelector(".share-btn");
+  shareBtn.onclick = async () => {
+    const ok = await copyText(shareCouponText(c));
+    shareBtn.textContent = ok ? "✅ 已複製，可貼給朋友" : "複製失敗，請手動複製代碼";
+    setTimeout(() => { shareBtn.textContent = "🔗 分享這張券"; }, 1800);
   };
   if (c.priceNote && c.priceNote !== "起") el.querySelector(".discount").textContent = c.priceNote;
   const pocketBtn = el.querySelector(".pocket-btn");
