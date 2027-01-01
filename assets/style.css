@@ -338,3 +338,10 @@ button{min-height:44px}
 
 .cross-tip{margin:18px 0 4px;padding:12px 14px;background:#fff;border:1px dashed #e0b4ba;border-radius:12px;font-size:14.5px;line-height:1.6}
 .cross-tip p{margin:4px 0}.cross-tip a{color:var(--red);font-weight:800;text-decoration:none;white-space:nowrap}
+
+/* 熱門攻略（頁尾落地頁連結，熱區≥44px） */
+.hot-guides{margin:0 0 14px}
+.hot-guides h2{font-size:16px;color:#222;margin:0 0 8px}
+.hot-guides-links{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.hot-guides-links a{display:flex;align-items:center;min-height:44px;padding:8px 12px;background:#fff;border:1.5px solid #e0b4ba;border-radius:12px;color:var(--red);font-size:14.5px;font-weight:800;text-decoration:none;line-height:1.35;box-sizing:border-box}
+.cross-tip a{display:inline-flex;align-items:center;min-height:44px}
