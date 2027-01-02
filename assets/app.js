@@ -1133,9 +1133,12 @@ async function init() {
       .map((c) => { c.items = fixDeliveryText(c.items); return ensureParsed(c); });
     dataLoaded = true;
     DATA_CHECKED_LABEL = checkedLabel(data.updatedAt);
-    const d = new Date(data.updatedAt);
-    $("#metaInfo").textContent =
-      `共 ${ALL.length} 張優惠券・更新於 ${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}（每日約 00:37 自動更新）`;
+    // 首頁更新日直接讀資料 updatedAt 的日期段，與 SSR 同步，不受瀏覽器時區換算影響。
+    const updatedM = String(data.updatedAt || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+    const updatedLabel = updatedM ? `${updatedM[1]}/${Number(updatedM[2])}/${Number(updatedM[3])}` : "";
+    $("#metaInfo").textContent = updatedLabel
+      ? `共 ${ALL.length} 張優惠券・更新於 ${updatedLabel}（每日約 00:37 自動更新）`
+      : `共 ${ALL.length} 張優惠券（每日約 00:37 自動更新）`;
   } catch {
     $("#metaInfo").textContent = "資料載入失敗，請重新整理";
   }
