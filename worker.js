@@ -6746,7 +6746,7 @@ function ssrSummaryHtml(data) {
       + `<p class="ssr-meta"><a class="ssr-order" href="/go/pizzahut?c=${encodeURIComponent(c.code)}">複製代碼並前往點餐 ↗</a></p></li>`;
   }).join("");
   return `<h2>必勝客重要優惠摘要</h2>`
-    + `<p class="ssr-note">以下為目前 ${total} 張優惠券中精選 ${picked.length} 張（資料更新日：${ssrEsc(updated)}，不等於官方效期；資料來自必勝客官網系統）。完整清單可用上方搜尋與篩選查詢；官方效期未提供、官方在架狀態未確認者以官網與門市為準。民間獨立整理，非必勝客官方網站。</p>`
+    + `<p class="ssr-note">以下為目前 ${total} 張優惠券中精選 ${picked.length} 張（資料更新日：${ssrEsc(updated)}，不等於官方效期；資料來自必勝客官網系統）。完整清單可用上方搜尋與篩選查詢；官方效期未提供、官方在架狀態未確認者以官網與門市為準。獨立整理，非必勝客官方網站。</p>`
     + `<ul class="ssr-list">${items}</ul>`;
 }
 async function ssrHome(request, env, url) {
