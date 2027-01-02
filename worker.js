@@ -6681,6 +6681,8 @@ function ssrCleanItems(t) {
     .replace(/比蕯餅皮/g, "比薩餅皮")
     .replace(/[（(]\s*(?:最高價值|最高市值)\s*(?:NT\$|\$)?\s*[\d,]+\s*元?\s*[）)]/g, "")
     .replace(/(?:最高價值|最高市值)\s*(?:NT\$|\$)?\s*[\d,]+\s*元?/g, "")
+    .replace(/[（(]\s*(?:最多|最高)?(?:再)?(?:現)?省\s*(?:NT\$|\$)\s*[\d,]+\s*元?\s*[）)]/g, "")
+    .replace(/(?:最多|最高)?(?:再)?現省\s*(?:NT\$|\$)?\s*[\d,]+\s*元?/g, "")
     .replace(/\*?\s*外送服務為限區服務[，,][^。]*外送服務費用。?/g, "")
     .replace(/\s{2,}/g, " ")
     .trim();
@@ -6723,8 +6725,10 @@ function ssrSummaryHtml(data) {
   const holiday = ssrIsHolidayToday();
   const total = (data.coupons || []).filter((c) => !SSR_EXPIRED_CODES.has(String(c.code))).length;
   const items = picked.map((c) => {
+    const fromPrice = c.price != null && (c.priceNote === "起"
+      || new RegExp("\\$\\s*" + c.price + "\\s*元?\\s*起").test((c.name || "") + " " + (c.items || "")));
     const price = c.price != null
-      ? "NT$" + c.price + (c.priceNote === "起" ? " 起" : "") + (c.priceNote && c.priceNote !== "起" ? "（" + ssrEsc(c.priceNote) + "）" : "")
+      ? "NT$" + c.price + (fromPrice ? " 起" : "") + (c.priceNote && c.priceNote !== "起" ? "（" + ssrEsc(c.priceNote) + "）" : "")
       : "價格未提供" + (c.priceNote && c.priceNote !== "起" ? "（實際金額依口味與結帳而異）" : "");
     const listed = c.listed
       ? "官網清單在架" + (updatedLabel ? "（" + updatedLabel + " 核對）" : "")
@@ -6732,21 +6736,24 @@ function ssrSummaryHtml(data) {
     const validity = (c.endDate ? "官方效期至 " + ssrEsc(c.endDate) : "官方效期：官方未提供")
       + "・" + listed
       + (holiday && (c.restrictions || []).includes("平日限定") ? "・今天假日不適用（平日限定）" : "");
-    const channel = (c.restrictions || []).includes("通路待確認") || !(c.channels || []).length
+    const channelUncertain = /^外帶(?![/／・、或及和])/.test(String(c.items || "").trim())
+      && (c.channels || []).includes("delivery");
+    const channel = channelUncertain || (c.restrictions || []).includes("通路待確認") || !(c.channels || []).length
       ? "通路待確認"
       : [c.channels.includes("pickup") ? "外帶" : "", c.channels.includes("delivery") ? "外送" : "",
          c.channels.includes("app") ? "APP專屬" : ""].filter(Boolean).join("・");
-    const limits = [...new Set((c.restrictions || []).filter((r) => r !== "通路待確認"))].join("・");
+    const limits = [...new Set((c.restrictions || []).filter((r) => r !== "通路待確認"
+      && !(r === "APP專屬" && channel.includes("APP專屬"))))].join("・");
     const desc = ssrCleanItems(c.items);
     const shortDesc = desc.length > 160 ? desc.slice(0, 160) + "…" : desc;
     return `<li class="ssr-item"><h3><a href="/?code=${encodeURIComponent(c.code)}">${ssrEsc(ssrDisplayName(c))}</a></h3>`
       + `<p class="ssr-meta"><span class="ssr-price">${price}</span>・代碼 ${ssrEsc(c.code)}${channel ? "・" + ssrEsc(channel) : ""}${limits ? "・" + ssrEsc(limits) : ""}</p>`
       + (shortDesc ? `<p class="ssr-items">${ssrEsc(shortDesc)}</p>` : "")
       + `<p class="ssr-meta">${validity}</p>`
-      + `<p class="ssr-meta"><a class="ssr-order" href="/go/pizzahut?c=${encodeURIComponent(c.code)}">複製代碼並前往點餐 ↗</a></p></li>`;
+      + `<p class="ssr-meta"><a class="ssr-order" href="/go/pizzahut?c=${encodeURIComponent(c.code)}">前往點餐（含分潤）↗</a></p></li>`;
   }).join("");
   return `<h2>必勝客重要優惠摘要</h2>`
-    + `<p class="ssr-note">以下為目前 ${total} 張優惠券中精選 ${picked.length} 張（資料更新日：${ssrEsc(updated)}，不等於官方效期；資料來自必勝客官網系統）。完整清單可用上方搜尋與篩選查詢；官方效期未提供、官方在架狀態未確認者以官網與門市為準。獨立整理，非必勝客官方網站。</p>`
+    + `<p class="ssr-note">以下為目前 ${total} 張優惠券中精選 ${picked.length} 張（資料更新日：${ssrEsc(updated)}，不等於官方效期；資料來自必勝客官網系統）。主站清單可用上方搜尋與篩選查詢；官方效期未提供、官方在架狀態未確認者以官網與門市為準。獨立整理，非必勝客官方網站。</p>`
     + `<ul class="ssr-list">${items}</ul>`;
 }
 async function ssrHome(request, env, url) {
@@ -6766,7 +6773,7 @@ async function ssrHome(request, env, url) {
       const total = (data.coupons || []).filter((c) => !SSR_EXPIRED_CODES.has(String(c.code))).length;
       if (updated && total) {
         html = html.replace('<p class="meta" id="metaInfo">資料載入中…</p>',
-          `<p class="meta" id="metaInfo">共 ${total} 張優惠券・資料更新日：${updated}（每日約 00:37 自動更新，資料更新日不等於官方效期）</p>`);
+          `<p class="meta" id="metaInfo">共 ${total} 張優惠券・資料更新日：${updated}（每日自動更新，資料更新日不等於官方效期）</p>`);
       }
     }
   } catch (e) { /* SSR 失敗退回靜態首頁，前端仍可載入資料 */ }

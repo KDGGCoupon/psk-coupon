@@ -233,9 +233,12 @@ def parse_detail(code, page):
         channels = []
         if "通路待確認" not in restrictions:
             restrictions.append("通路待確認")
-        note = "（期間限定比薩不適用此優惠；官網通路標示矛盾：標題寫外送限定、說明寫限定外帶，以結帳頁為準）"
+        note = "（期間限定比薩不適用此優惠；本站註：官網通路標示矛盾：標題寫外送限定、說明寫限定外帶，以結帳頁為準）"
         if "期間限定比薩不適用" not in items:
             items = items.rstrip("。") + "。" + note
+    if price is not None and price_note is None and re.search(
+            rf"\$\s*{price}\s*元?\s*起", name + " " + items):
+        price_note = "起"
     return {
         "code": str(code),
         "name": name,

@@ -73,13 +73,15 @@ let sharedLanding = null; // { type: "coupon"|"search"|"filter"|"invalid", label
 // 外送費分開呈現：一般規則（實付滿 NT$3,000 免外送費、未滿 NT$49）寫在頁面提醒；
 // 券面外送費文字是券別條件，不用一般規則覆蓋改寫券面原文，顯示時先收起該句，
 // 避免舊門檻與現行一般規則混在一起誤導，實際外送費以官網結帳頁為準。
-// 最高價值/最高市值沒有可核對的計算基礎（口味/升級條件）時不作比較宣稱，顯示時收起，
+// 最高價值/最高市值/現省金額沒有可核對的計算基礎（口味/升級條件）時不作比較宣稱，顯示時收起，
 // 也不再衍生省額或省幾%。比蕯餅皮為券面錯字（同券其他處寫比薩），顯示更正為比薩餅皮。
 function cleanClaimText(t) {
   return String(t || "")
     .replace(/比蕯餅皮/g, "比薩餅皮")
     .replace(/[（(]\s*(?:最高價值|最高市值)\s*(?:NT\$|\$)?\s*[\d,]+\s*元?\s*[）)]/g, "")
     .replace(/(?:最高價值|最高市值)\s*(?:NT\$|\$)?\s*[\d,]+\s*元?/g, "")
+    .replace(/[（(]\s*(?:最多|最高)?(?:再)?(?:現)?省\s*(?:NT\$|\$)\s*[\d,]+\s*元?\s*[）)]/g, "")
+    .replace(/(?:最多|最高)?(?:再)?現省\s*(?:NT\$|\$)?\s*[\d,]+\s*元?/g, "")
     .replace(/\*?\s*外送服務為限區服務[，,][^。]*外送服務費用。?/g, "")
     .replace(/\s{2,}/g, " ")
     .trim();
@@ -106,7 +108,7 @@ function updatedLabel(updatedAt) {
 // 內文開頭只寫「外帶」卻標可外送：通路待確認，不進外送篩選
 const channelUncertain = (c) => /^外帶(?![/／・、或及和])/.test((c.items || "").trim()) && c.channels.includes("delivery");
 const matchOpt = (opt, c) => opt[1] instanceof RegExp ? opt[1].test(hay(c)) : opt[1](c);
-// 站長規則（2026-12-28）：平日若有 199 元披薩，置頂放大。
+// 規則（2026-12-28）：平日若有 199 元披薩，置頂放大。
 // R6（2027-01-01）：週末與國定假日（含補假日）平日限定券不適用，精選排序降到最後、卡片灰標。
 // 2027 國定假日清單依行政院人事行政總處 116 年政府行政機關辦公日曆表（含補假日）；
 // 平日限定券於假日能否使用以必勝客官網為準，本站先以假日不適用處理，避免假日推到不能用的券。
@@ -433,8 +435,14 @@ function validityText(c) {
   const expiry = c && c.endDate ? "官方效期至 " + c.endDate : "官方效期：官方未提供";
   return expiry + "・" + listedText(c) + "（以官網與門市為準）";
 }
+function isFromPrice(c) {
+  if (!c || c.price == null) return false;
+  if (c.priceNote === "起") return true;
+  const pat = new RegExp("\\$\\s*" + c.price + "\\s*元?\\s*起");
+  return pat.test((c.name || "") + " " + (c.items || ""));
+}
 function priceText(c) {
-  if (c.price != null) return "NT$" + c.price + (c.priceNote === "起" ? " 起" : "");
+  if (c.price != null) return "NT$" + c.price + (isFromPrice(c) ? " 起" : "");
   return c.priceNote && c.priceNote !== "起"
     ? "價格未提供（實際金額依口味與結帳而異）" : "價格未提供";
 }
@@ -806,7 +814,7 @@ function pocketShareText() {
   const lines = [`⭐ 我的口袋名單（PSK 必省客）共 ${codes.length} 張`];
   for (const code of codes) {
     const c = ALL.find((x) => x.code === code);
-    if (!c) { lines.push(`• ${code}（已失效或已過期）`); continue; }
+    if (!c) { lines.push(`• ${code}（已不在清單中）`); continue; }
     const price = priceText(c);
     let name = displayName(c);
     if (name.length > 26) name = name.slice(0, 26) + "…";
@@ -888,7 +896,7 @@ function card(c) {
   el.innerHTML = `
     ${sharedCode === c.code ? `<div class="shared-badge">🔗 分享連結的優惠券</div>` : ""}${holidayUnavailable(c) ? `<div class="holiday-off-badge">🚫 今天假日不適用（平日限定）</div>` : isCpWeekday199 ? `<div class="featured-badge">👑 CP之王・平日使用</div>` : isFeatured(c) ? `<div class="featured-badge">🔥 平日 NT$199 大比薩</div>` : ""}
     <div class="price-row price-first">
-      ${c.price != null ? `<span class="price">NT$${c.price}${c.priceNote === "起" ? " 起" : ""}</span>` : `<span class="price-varies">${priceText(c)}</span>`}
+      ${c.price != null ? `<span class="price">NT$${c.price}${isFromPrice(c) ? " 起" : ""}</span>` : `<span class="price-varies">${priceText(c)}</span>`}
       ${c.priceNote && c.priceNote !== "起" ? `<span class="discount"></span>` : ""}
       <button class="pocket-btn" type="button" aria-label="加入我的口袋名單">☆</button>
     </div>
@@ -1094,12 +1102,12 @@ function render() {
     const expired = pocketList().filter((code) => !ALL.some((c) => c.code === code));
     for (const code of expired) {
       const el = document.createElement("article"); el.className = "card expired";
-      el.innerHTML = `<div class="card-name">已過期代碼 ${code}</div><p class="items">這張券已不在最新清單中。</p>`;
+      el.innerHTML = `<div class="card-name">已不在清單中的代碼 ${code}</div><p class="items">這張券已不在最新清單中。</p>`;
       box.append(el);
     }
     if (expired.length) {
       const btn = document.createElement("button"); btn.type = "button"; btn.className = "order-btn";
-      btn.textContent = "清除已過期（" + expired.length + " 張）";
+      btn.textContent = "清除已不在清單中的（" + expired.length + " 張）";
       btn.onclick = () => { pocketSave(pocketList().filter((code) => ALL.some((c) => c.code === code))); render(); };
       box.append(btn);
     }
@@ -1141,7 +1149,7 @@ async function init() {
   try {
     const res = await fetch("data/coupons.json",{cache:"no-cache"});
     const data = await res.json();
-    const EXPIRED_CODES = new Set(["16430","16431","16432","16184","16185","16186"]); // LINE購物至2026/12/30，Cue查證已過期下架
+    const EXPIRED_CODES = new Set(["16430","16431","16432","16184","16185","16186"]); // LINE購物至2026/12/30，查證已過期下架
     ALL = (data.coupons || []).filter((c) => !EXPIRED_CODES.has(String(c.code)))
       .map((c) => ensureParsed(c));
     dataLoaded = true;
