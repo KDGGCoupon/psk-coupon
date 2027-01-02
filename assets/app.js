@@ -74,7 +74,7 @@ let sharedLanding = null; // { type: "coupon"|"search"|"filter"|"invalid", label
 // 券面外送費文字是券別條件，不用一般規則覆蓋改寫券面原文，顯示時先收起該句，
 // 避免舊門檻與現行一般規則混在一起誤導，實際外送費以官網結帳頁為準。
 // 最高價值/最高市值沒有可核對的計算基礎（口味/升級條件）時不作比較宣稱，顯示時收起，
-// 也不再衍生現省金額或省幾%。比蕯餅皮為券面錯字（同券其他處寫比薩），顯示更正為比薩餅皮。
+// 也不再衍生省額或省幾%。比蕯餅皮為券面錯字（同券其他處寫比薩），顯示更正為比薩餅皮。
 function cleanClaimText(t) {
   return String(t || "")
     .replace(/比蕯餅皮/g, "比薩餅皮")
@@ -97,7 +97,7 @@ function displayName(c) {
   return name || code;
 }
 // 資料更新日（讀 coupons.json 的 updatedAt，格式 M/D）只是本站資料更新時間，
-// 不等於官方效期，也不等於每張券都查證在架；官方在架核對只看 listed，效期只看 endDate。
+// 不等於官方效期，也不等於每張券都在架；官方在架核對只看 listed，效期只看 endDate。
 let DATA_UPDATED_LABEL = "";
 function updatedLabel(updatedAt) {
   const m = String(updatedAt || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
