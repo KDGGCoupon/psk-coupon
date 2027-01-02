@@ -132,6 +132,23 @@ VERIFIED_ITEMS_FIX = {
 }
 
 
+def balance_parentheses(s):
+    """移除無配對的右括號（官網券面偶有括號格式錯，2027-01-02 稽核 6 筆）。"""
+    pairs = {")": "(", "）": "（"}
+    stack, out = [], []
+    for ch in s or "":
+        if ch in ("(", "（"):
+            stack.append(ch)
+            out.append(ch)
+        elif ch in pairs:
+            if stack and stack[-1] == pairs[ch]:
+                stack.pop()
+                out.append(ch)
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
 def parse_detail(code, page):
     title_m = re.search(r"<title>([^<]*)</title>", page)
     title = html_mod.unescape(title_m.group(1)) if title_m else ""
@@ -198,6 +215,8 @@ def parse_detail(code, page):
     items = items.replace("比蕯餅皮", "比薩餅皮")
     items = re.sub(r"\{([^{}]*)\}", r"(\1)", items).replace("{}", "").replace("()", "")
     items = items.replace("=}", "=").replace("}", "").replace("{", "")
+    items = balance_parentheses(items)
+    name = balance_parentheses(name)
     text_all = name + " " + items + " " + " ".join(lines[:12])
     channels = []
     if "外帶" in text_all:
