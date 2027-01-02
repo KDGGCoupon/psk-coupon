@@ -6647,9 +6647,10 @@ const REDIRECTS_301 = {
   "/index.html": "/"
 };
 
-// SEO P0：首頁 SSR 重要優惠摘要。資料與前端同源（data/coupons.json，同一次部署），
+// 首頁重要優惠摘要。資料與前端同源（data/coupons.json，同一次部署），
 // 初始 HTML 不執行 JS 也可讀；app.js 資料載入後移除此區塊換互動清單，避免重複。
-// 效期/價格無資料時明確標未提供，不推測（官網接口目前不給效期）。
+// 資料更新日、官方在架核對、官方效期分開標；無資料時明確標未提供，不推測。
+// 週末/假日排序與前端精選一致：平日限定券降到後方並標今天不適用。
 const SSR_EXPIRED_CODES = new Set(["16430","16431","16432","16184","16185","16186"]);
 const SSR_CP_CURATED = ["94199","16423","16696","16187","16395","16596","16349","16611","16193"];
 function ssrDisplayName(c) {
@@ -6663,6 +6664,26 @@ function ssrDisplayName(c) {
 }
 function ssrEsc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (ch) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+}
+const SSR_TW_HOLIDAYS_2027 = new Set([
+  "2027-01-01","2027-02-04","2027-02-05","2027-02-06","2027-02-07","2027-02-08","2027-02-09","2027-02-10",
+  "2027-02-28","2027-03-01","2027-04-04","2027-04-05","2027-04-06","2027-04-30","2027-05-01",
+  "2027-06-09","2027-09-15","2027-09-28","2027-10-10","2027-10-11","2027-10-25",
+  "2027-12-24","2027-12-25","2027-12-31",
+]);
+function ssrIsHolidayToday(now = new Date()) {
+  const today = now.toLocaleDateString("en-CA", { timeZone: "Asia/Taipei" });
+  const weekday = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Taipei", weekday: "short" }).format(now);
+  return ["Sat", "Sun"].includes(weekday) || SSR_TW_HOLIDAYS_2027.has(today);
+}
+function ssrCleanItems(t) {
+  return String(t || "")
+    .replace(/比蕯餅皮/g, "比薩餅皮")
+    .replace(/[（(]\s*(?:最高價值|最高市值)\s*(?:NT\$|\$)?\s*[\d,]+\s*元?\s*[）)]/g, "")
+    .replace(/(?:最高價值|最高市值)\s*(?:NT\$|\$)?\s*[\d,]+\s*元?/g, "")
+    .replace(/\*?\s*外送服務為限區服務[，,][^。]*外送服務費用。?/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
 }
 function ssrSelect(coupons) {
   const usable = (coupons || []).filter((c) => c && c.code && !SSR_EXPIRED_CODES.has(String(c.code)));
@@ -6686,29 +6707,37 @@ function ssrSelect(coupons) {
     if (/小比薩|9吋|10吋/.test(hay)) s += 12;
     return s;
   };
+  const holiday = ssrIsHolidayToday();
+  const holidayOff = (c) => holiday && (c.restrictions || []).includes("平日限定");
   return deduped
-    .sort((a, b) => score(b) - score(a) || ((a.price ?? 1e9) - (b.price ?? 1e9)) || String(a.code).localeCompare(String(b.code)))
+    .sort((a, b) => Number(holidayOff(a)) - Number(holidayOff(b))
+      || score(b) - score(a) || ((a.price ?? 1e9) - (b.price ?? 1e9)) || String(a.code).localeCompare(String(b.code)))
     .slice(0, 24);
 }
 function ssrSummaryHtml(data) {
   const picked = ssrSelect(data.coupons);
   if (!picked.length) return "";
-  const checked = String(data.updatedAt || "").slice(0, 10);
-  const checkedM = checked.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  const checkedLabel = checkedM ? `${Number(checkedM[2])}/${Number(checkedM[3])}` : "";
+  const updated = String(data.updatedAt || "").slice(0, 10);
+  const updatedM = updated.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const updatedLabel = updatedM ? `${Number(updatedM[2])}/${Number(updatedM[3])}` : "";
+  const holiday = ssrIsHolidayToday();
   const total = (data.coupons || []).filter((c) => !SSR_EXPIRED_CODES.has(String(c.code))).length;
   const items = picked.map((c) => {
     const price = c.price != null
       ? "NT$" + c.price + (c.priceNote === "起" ? " 起" : "") + (c.priceNote && c.priceNote !== "起" ? "（" + ssrEsc(c.priceNote) + "）" : "")
-      : "價格未提供";
-    const validity = c.endDate ? "效期至 " + ssrEsc(c.endDate)
-      : (checkedLabel ? checkedLabel + " 查證在架・" : "") + "效期未提供";
+      : "價格未提供" + (c.priceNote && c.priceNote !== "起" ? "（實際金額依口味與結帳而異）" : "");
+    const listed = c.listed
+      ? "官網清單在架" + (updatedLabel ? "（" + updatedLabel + " 核對）" : "")
+      : "官方在架狀態未確認（未見於官網清單）";
+    const validity = (c.endDate ? "官方效期至 " + ssrEsc(c.endDate) : "官方效期：官方未提供")
+      + "・" + listed
+      + (holiday && (c.restrictions || []).includes("平日限定") ? "・今天假日不適用（平日限定）" : "");
     const channel = (c.restrictions || []).includes("通路待確認") || !(c.channels || []).length
       ? "通路待確認"
       : [c.channels.includes("pickup") ? "外帶" : "", c.channels.includes("delivery") ? "外送" : "",
          c.channels.includes("app") ? "APP專屬" : ""].filter(Boolean).join("・");
     const limits = [...new Set((c.restrictions || []).filter((r) => r !== "通路待確認"))].join("・");
-    const desc = String(c.items || "").trim();
+    const desc = ssrCleanItems(c.items);
     const shortDesc = desc.length > 160 ? desc.slice(0, 160) + "…" : desc;
     return `<li class="ssr-item"><h3><a href="/?code=${encodeURIComponent(c.code)}">${ssrEsc(ssrDisplayName(c))}</a></h3>`
       + `<p class="ssr-meta"><span class="ssr-price">${price}</span>・代碼 ${ssrEsc(c.code)}${channel ? "・" + ssrEsc(channel) : ""}${limits ? "・" + ssrEsc(limits) : ""}</p>`
@@ -6717,7 +6746,7 @@ function ssrSummaryHtml(data) {
       + `<p class="ssr-meta"><a class="ssr-order" href="/go/pizzahut?c=${encodeURIComponent(c.code)}">複製代碼並前往點餐 ↗</a></p></li>`;
   }).join("");
   return `<h2>必勝客重要優惠摘要</h2>`
-    + `<p class="ssr-note">以下為目前 ${total} 張優惠券中精選 ${picked.length} 張（查證日：${ssrEsc(checked)}，資料來自必勝客官網系統）。完整清單可用上方搜尋與篩選查詢；效期未提供者以官網與門市為準。</p>`
+    + `<p class="ssr-note">以下為目前 ${total} 張優惠券中精選 ${picked.length} 張（資料更新日：${ssrEsc(updated)}，不等於官方效期；資料來自必勝客官網系統）。完整清單可用上方搜尋與篩選查詢；官方效期未提供、官方在架狀態未確認者以官網與門市為準。民間獨立整理，非必勝客官方網站。</p>`
     + `<ul class="ssr-list">${items}</ul>`;
 }
 async function ssrHome(request, env, url) {
@@ -6732,12 +6761,12 @@ async function ssrHome(request, env, url) {
       const data = await dataRes.json();
       const summary = ssrSummaryHtml(data);
       if (summary) html = html.replace("<!--SSR_COUPONS-->", summary);
-      const checkedM = String(data.updatedAt || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
-      const checked = checkedM ? `${checkedM[1]}/${Number(checkedM[2])}/${Number(checkedM[3])}` : "";
+      const updatedM = String(data.updatedAt || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+      const updated = updatedM ? `${updatedM[1]}/${Number(updatedM[2])}/${Number(updatedM[3])}` : "";
       const total = (data.coupons || []).filter((c) => !SSR_EXPIRED_CODES.has(String(c.code))).length;
-      if (checked && total) {
+      if (updated && total) {
         html = html.replace('<p class="meta" id="metaInfo">資料載入中…</p>',
-          `<p class="meta" id="metaInfo">共 ${total} 張優惠券・更新於 ${checked}（每日約 00:37 自動更新）</p>`);
+          `<p class="meta" id="metaInfo">共 ${total} 張優惠券・資料更新日：${updated}（每日約 00:37 自動更新，資料更新日不等於官方效期）</p>`);
       }
     }
   } catch (e) { /* SSR 失敗退回靜態首頁，前端仍可載入資料 */ }

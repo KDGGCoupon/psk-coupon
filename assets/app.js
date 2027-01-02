@@ -45,10 +45,10 @@ const GROUPS = [
     ["套餐組", /套餐|超值組|組合餐|分享餐|雙人|三人|四人/],
   ]},
   { id: "price", title: "6. 價格", single: true, options: [
-    ["$200 以下", (c) => c.price != null && c.price <= 200],
-    ["$201–400", (c) => c.price != null && c.price >= 201 && c.price <= 400],
-    ["$401–600", (c) => c.price != null && c.price >= 401 && c.price <= 600],
-    ["$600 以上", (c) => c.price != null && c.price > 600],
+    ["NT$200 以下", (c) => c.price != null && c.price <= 200],
+    ["NT$201–400", (c) => c.price != null && c.price >= 201 && c.price <= 400],
+    ["NT$401–600", (c) => c.price != null && c.price >= 401 && c.price <= 600],
+    ["NT$600 以上", (c) => c.price != null && c.price > 600],
   ]},
   { id: "exclude", title: "7. 不想要的（排除）", exclude: true, options: [
     ["不要海鮮", /海鮮|章魚燒|明太子|鱈魚|蝦/], ["不要辣", /辣|墨西哥/],
@@ -70,11 +70,20 @@ let dataLoaded = false;
 let sharedCode = null;
 let sharedLanding = null; // { type: "coupon"|"search"|"filter"|"invalid", label?: string }
 
-// 官網券內文仍有舊外送門檻；現行規則為實付滿 $3,000 免外送費，未滿收 $49。
-const fixDeliveryText = (t) => (t || "").replace(
-  /購買商品實際付款金額滿\$399，外送服務一律免費；購買商品實際付款金額未滿\$399，酌收官網定價外送服務費用/g,
-  "購買商品實際付款金額滿$3,000，外送服務一律免費；購買商品實際付款金額未滿$3,000，酌收$49外送服務費用"
-);
+// 外送費分開呈現：一般規則（實付滿 NT$3,000 免外送費、未滿 NT$49）寫在頁面提醒；
+// 券面外送費文字是券別條件，不用一般規則覆蓋改寫券面原文，顯示時先收起該句，
+// 避免舊門檻與現行一般規則混在一起誤導，實際外送費以官網結帳頁為準。
+// 最高價值/最高市值沒有可核對的計算基礎（口味/升級條件）時不作比較宣稱，顯示時收起，
+// 也不再衍生現省金額或省幾%。比蕯餅皮為券面錯字（同券其他處寫比薩），顯示更正為比薩餅皮。
+function cleanClaimText(t) {
+  return String(t || "")
+    .replace(/比蕯餅皮/g, "比薩餅皮")
+    .replace(/[（(]\s*(?:最高價值|最高市值)\s*(?:NT\$|\$)?\s*[\d,]+\s*元?\s*[）)]/g, "")
+    .replace(/(?:最高價值|最高市值)\s*(?:NT\$|\$)?\s*[\d,]+\s*元?/g, "")
+    .replace(/\*?\s*外送服務為限區服務[，,][^。]*外送服務費用。?/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
 const hay = (c) => c.name + " " + c.items;
 // 券名顯示：只去掉標題開頭與代碼框相同的代碼前綴（如 1601085度c → 85度c），
 // 名稱中間或本身的數字不動；代碼框另外保留完整代碼。
@@ -87,9 +96,10 @@ function displayName(c) {
   }
   return name || code;
 }
-// 資料查證日期（讀 coupons.json 的 updatedAt，格式 M/D）；效期未提供時標在每張卡片，不推測效期。
-let DATA_CHECKED_LABEL = "";
-function checkedLabel(updatedAt) {
+// 資料更新日（讀 coupons.json 的 updatedAt，格式 M/D）只是本站資料更新時間，
+// 不等於官方效期，也不等於每張券都查證在架；官方在架核對只看 listed，效期只看 endDate。
+let DATA_UPDATED_LABEL = "";
+function updatedLabel(updatedAt) {
   const m = String(updatedAt || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
   return m ? `${Number(m[2])}/${Number(m[3])}` : "";
 }
@@ -170,11 +180,6 @@ function parsePizza(c){
   }else total=countText(t);
   return{big:total.big+extra.big,small:total.small+extra.small,personal:total.personal+extra.personal};
 }
-function officialValue(c){
-  const ms=[...(c.items||'').matchAll(/(?:最高價值|最高市值|原價|市價)\s*(?:NT\$|\$)?\s*([\d,]+)/g)]
-    .map(m=>Number(m[1].replace(/,/g,''))).filter(v=>v>0);
-  return ms.length?ms.reduce((a,b)=>a+b,0):null;
-}
 // 我的口袋名單：收藏存手機 localStorage，上限20
 const POCKET_KEY="psk_pocket";
 function pocketList(){try{const a=JSON.parse(localStorage.getItem(POCKET_KEY)||"[]");return Array.isArray(a)?a.slice(0,20):[];}catch{return[];}}
@@ -195,13 +200,10 @@ const QUICK = [
 function ensureParsed(c) {
   if (!c.pz) {
     c.pz = parsePizza(c);
-    c.officialValue = officialValue(c);
-    c.discountRatio = (c.officialValue && c.price != null)
-      ? c.price / c.officialValue : null;
   }
   return c;
 }
-const CP_CURATED=["94199","16423","16696","16187","16395","16596","16349","16611","16193"]; // 94199 平日 $199 大比薩，CP之王第一名，僅平日使用
+const CP_CURATED=["94199","16423","16696","16187","16395","16596","16349","16611","16193"]; // 94199 平日 NT$199 大比薩，CP之王第一名，僅平日使用
 function matchQuick(c, q) {
   ensureParsed(c);
   if (q.pocket) return pocketHas(c.code);
@@ -421,9 +423,20 @@ function couponShareUrl(c) {
   u.searchParams.set("code", c.code);
   return withShareUtm(u.toString(), "coupon_" + slugContent(c.code));
 }
+// 三種日期/狀態分開：資料更新日（頁首）／官方在架核對（listed）／官方效期（endDate）。
+function listedText(c) {
+  return c && c.listed
+    ? "官網清單在架" + (DATA_UPDATED_LABEL ? "（" + DATA_UPDATED_LABEL + " 核對）" : "")
+    : "官方在架狀態未確認（未見於官網清單）";
+}
 function validityText(c) {
-  if (c && c.endDate) return "效期至 " + c.endDate;
-  return (DATA_CHECKED_LABEL ? DATA_CHECKED_LABEL + " 查證在架・" : "") + "效期未提供（以官網與門市為準）";
+  const expiry = c && c.endDate ? "官方效期至 " + c.endDate : "官方效期：官方未提供";
+  return expiry + "・" + listedText(c) + "（以官網與門市為準）";
+}
+function priceText(c) {
+  if (c.price != null) return "NT$" + c.price + (c.priceNote === "起" ? " 起" : "");
+  return c.priceNote && c.priceNote !== "起"
+    ? "價格未提供（實際金額依口味與結帳而異）" : "價格未提供";
 }
 function renderSavedFilters(box) {
   if (!hasActiveFilter(snapshotState()) && !savedList().length) return;
@@ -655,7 +668,7 @@ function renderChips() {
         }
         curBody.append(dc);
         const dn = document.createElement("p"); dn.className = "delivery-note";
-        dn.textContent = "🛵 必勝客外送：實付滿 $3,000 免外送費，未滿收 $49（以官網結帳為準）。標「通路待確認」的券內文寫外帶、能否外送未確認，不會出現在外送篩選。";
+        dn.textContent = "🛵 一般外送費規則：實付滿 NT$3,000 免外送費，未滿收 NT$49。券別條件：個別券面外送文字可能與一般規則不同，實際外送費以官網結帳頁為準。標「通路待確認」的券通路未確認，不會出現在外帶／外送篩選。";
         curBody.append(dn);
       }
     }
@@ -695,7 +708,7 @@ async function copyText(t) {
 }
 
 function cleanDisplayItems(t){
-  let s=(t||"").trim();
+  let s=cleanClaimText(t);
   while(s.endsWith(")")&&s.split(")").length>s.split("(").length)s=s.slice(0,-1).trimEnd();
   while(s.endsWith("）")&&s.split("）").length>s.split("（").length)s=s.slice(0,-1).trimEnd();
   return s;
@@ -703,7 +716,7 @@ function cleanDisplayItems(t){
 
 // 展開內文排版：主餐/搭配口味分行條列，固定條款退小字
 function formatDetail(raw) {
-  let s = cleanDisplayItems(fixDeliveryText(raw || ""));
+  let s = cleanDisplayItems(raw || "");
   const noteMark = s.search(/\(因比|（因比|\*外送服務|外送服務為限區|實際供應以門市|必勝客保有|各項優惠|優惠不得併用|不得併用|一筆訂單限|造成不[便敬]請見諒|！第一個|!第一個/);
   let notes = [];
   if (noteMark >= 0) {
@@ -756,7 +769,7 @@ function detailEl(c) {
   return box;
 }
 function shareCouponText(c) {
-  const price = c.price != null ? "$" + c.price + (c.priceNote === "起" ? " 起" : "") : "價格未提供";
+  const price = priceText(c);
   const title = displayName(c);
   const deal = (c.priceNote && c.priceNote !== "起") ? c.priceNote + "・" : "";
   const channel = channelUncertain(c) || !c.channels.length || c.restrictions.includes("通路待確認")
@@ -782,7 +795,7 @@ function filterShareText(snap, url, count) {
     : `🍕 必勝客優惠「${name}」（PSK 必省客）`;
   return [
     head + (count != null ? `共 ${count} 張` : ""),
-    "效期未提供之券以官網與門市為準；平日／假日限定請看卡片標示",
+    "官方效期未提供之券以官網與門市為準；平日／假日限定請看卡片標示",
     url,
   ].join("\n");
 }
@@ -794,11 +807,11 @@ function pocketShareText() {
   for (const code of codes) {
     const c = ALL.find((x) => x.code === code);
     if (!c) { lines.push(`• ${code}（已失效或已過期）`); continue; }
-    const price = c.price != null ? "$" + c.price + (c.priceNote === "起" ? " 起" : "") : "價格未提供";
+    const price = priceText(c);
     let name = displayName(c);
     if (name.length > 26) name = name.slice(0, 26) + "…";
     const notes = [isWeekdayOnly(c) ? (IS_HOLIDAY_TODAY ? "平日限定・今天假日不適用" : "平日限定") : "",
-      c.endDate ? "效期至 " + c.endDate : "效期未提供"].filter(Boolean).join("・");
+      c.endDate ? "官方效期至 " + c.endDate : "官方效期未提供"].filter(Boolean).join("・");
     const deal = (c.priceNote && c.priceNote !== "起") ? c.priceNote + "・" : "";
     lines.push(`• ${deal}${price}・代碼 ${code}${name ? " " + name : ""}${notes ? "（" + notes + "）" : ""}`);
   }
@@ -864,6 +877,7 @@ function card(c) {
   el.id = "coupon-" + c.code;
   const tags = [];
   if (c.listed) tags.push("官網上架");
+  if (/通路標示矛盾/.test(c.items || "")) tags.push("⚠️ 通路標示矛盾・待核");
   if (channelUncertain(c) || !c.channels.length || c.restrictions.includes("通路待確認")) tags.push("⚠️ 通路待確認");
   else if (c.channels.includes("pickup") && c.channels.includes("delivery")) tags.push("外帶・外送");
   else if (c.channels.includes("pickup")) tags.push("外帶");
@@ -872,14 +886,13 @@ function card(c) {
   if (/會員/.test(hay(c)) && !tags.some((t) => t.includes("會員"))) tags.push("會員限定");
   const isCpWeekday199 = state.quick === "cpKing" && c.code === "94199";
   el.innerHTML = `
-    ${sharedCode === c.code ? `<div class="shared-badge">🔗 分享連結的優惠券</div>` : ""}${holidayUnavailable(c) ? `<div class="holiday-off-badge">🚫 今天假日不適用（平日限定）</div>` : isCpWeekday199 ? `<div class="featured-badge">👑 CP之王・平日使用</div>` : isFeatured(c) ? `<div class="featured-badge">🔥 平日 $199 大比薩</div>` : ""}
+    ${sharedCode === c.code ? `<div class="shared-badge">🔗 分享連結的優惠券</div>` : ""}${holidayUnavailable(c) ? `<div class="holiday-off-badge">🚫 今天假日不適用（平日限定）</div>` : isCpWeekday199 ? `<div class="featured-badge">👑 CP之王・平日使用</div>` : isFeatured(c) ? `<div class="featured-badge">🔥 平日 NT$199 大比薩</div>` : ""}
     <div class="price-row price-first">
-      ${c.price != null ? `<span class="price">$${c.price}${c.priceNote === "起" ? " 起" : ""}</span>` : `<span class="price-varies">價格未提供</span>`}
+      ${c.price != null ? `<span class="price">NT$${c.price}${c.priceNote === "起" ? " 起" : ""}</span>` : `<span class="price-varies">${priceText(c)}</span>`}
       ${c.priceNote && c.priceNote !== "起" ? `<span class="discount"></span>` : ""}
-      ${(c.officialValue > c.price) ? `<span class="discount">現省 $${(c.officialValue - c.price).toLocaleString()}・約省 ${Math.round((1 - c.price / c.officialValue) * 100)}%（依最高價值計算）</span>` : ""}
       <button class="pocket-btn" type="button" aria-label="加入我的口袋名單">☆</button>
     </div>
-    <div class="dates-row${c.endDate ? "" : " muted checked-note"}">${c.endDate ? `📅 效期至 ${c.endDate}` : `${DATA_CHECKED_LABEL ? DATA_CHECKED_LABEL + " 查證在架・" : ""}效期未提供`}${isCpWeekday199 && !IS_HOLIDAY_TODAY ? "・⚠️ 平日使用，週末不適用" : ""}</div>
+    <div class="dates-row${c.endDate ? "" : " muted checked-note"}">📅 ${c.endDate ? `官方效期至 ${c.endDate}` : "官方效期：官方未提供"}・${listedText(c)}${isCpWeekday199 && !IS_HOLIDAY_TODAY ? "・⚠️ 平日使用，週末不適用" : ""}</div>
     <div class="card-name"></div>
     <p class="items"></p>
     <div class="detail-slot"></div>
@@ -1048,7 +1061,7 @@ function wireShareResults() {
     if (!hasActiveFilter(snap)) {
       trackShare("home", "home", "home");
       await copyShareText(btn,
-        ["🍕 必勝客優惠代碼整理（PSK 必省客）", "效期未提供之券以官網與門市為準",
+        ["🍕 必勝客優惠代碼整理（PSK 必省客）", "官方效期未提供之券以官網與門市為準",
          withShareUtm(SHARE_BASE, "home")].join("\n"), original);
       return;
     }
@@ -1130,9 +1143,9 @@ async function init() {
     const data = await res.json();
     const EXPIRED_CODES = new Set(["16430","16431","16432","16184","16185","16186"]); // LINE購物至2026/12/30，Cue查證已過期下架
     ALL = (data.coupons || []).filter((c) => !EXPIRED_CODES.has(String(c.code)))
-      .map((c) => { c.items = fixDeliveryText(c.items); return ensureParsed(c); });
+      .map((c) => ensureParsed(c));
     dataLoaded = true;
-    DATA_CHECKED_LABEL = checkedLabel(data.updatedAt);
+    DATA_UPDATED_LABEL = updatedLabel(data.updatedAt);
     // 首頁更新日直接讀資料 updatedAt 的日期段，與 SSR 同步，不受瀏覽器時區換算影響。
     const STALE_HOURS = 36;
     const lastSuccess = data.last_success_at ? new Date(data.last_success_at) : null;
@@ -1141,8 +1154,8 @@ async function init() {
       const label = fmt.format(lastSuccess).replace(/\//g,"/");
       const ageH = Math.max(0, Math.round((Date.now()-lastSuccess)/36e5));
       $("#metaInfo").textContent = ageH > STALE_HOURS
-        ? `共 ${ALL.length} 張優惠券・資料更新延遲，目前顯示的是 ${label} 成功更新的資料；優惠可能已變動，請以必勝客官方資訊為準。`
-        : `共 ${ALL.length} 張優惠券・資料最後成功更新：${label}（距今約 ${ageH} 小時）`;
+        ? `共 ${ALL.length} 張優惠券・資料更新延遲，目前顯示的是 ${label} 更新的資料（資料更新日不等於官方效期）；優惠可能已變動，請以必勝客官方資訊為準。`
+        : `共 ${ALL.length} 張優惠券・資料更新日：${label}（距今約 ${ageH} 小時，資料更新日不等於官方效期）`;
     } else {
       $("#metaInfo").textContent = `共 ${ALL.length} 張優惠券・更新時間尚未確認`;
     }
