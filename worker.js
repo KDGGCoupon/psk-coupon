@@ -6732,11 +6732,12 @@ async function ssrHome(request, env, url) {
       const data = await dataRes.json();
       const summary = ssrSummaryHtml(data);
       if (summary) html = html.replace("<!--SSR_COUPONS-->", summary);
-      const checked = String(data.updatedAt || "").slice(0, 10).replace(/-/g, "/");
+      const checkedM = String(data.updatedAt || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+      const checked = checkedM ? `${checkedM[1]}/${Number(checkedM[2])}/${Number(checkedM[3])}` : "";
       const total = (data.coupons || []).filter((c) => !SSR_EXPIRED_CODES.has(String(c.code))).length;
       if (checked && total) {
         html = html.replace('<p class="meta" id="metaInfo">資料載入中…</p>',
-          `<p class="meta" id="metaInfo">共 ${total} 張優惠券・更新於 ${checked}</p>`);
+          `<p class="meta" id="metaInfo">共 ${total} 張優惠券・更新於 ${checked}（每日約 00:37 自動更新）</p>`);
       }
     }
   } catch (e) { /* SSR 失敗退回靜態首頁，前端仍可載入資料 */ }

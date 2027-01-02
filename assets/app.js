@@ -1135,7 +1135,7 @@ async function init() {
     DATA_CHECKED_LABEL = checkedLabel(data.updatedAt);
     const d = new Date(data.updatedAt);
     $("#metaInfo").textContent =
-      `共 ${ALL.length} 張優惠券・更新於 ${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
+      `共 ${ALL.length} 張優惠券・更新於 ${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}（每日約 00:37 自動更新）`;
   } catch {
     $("#metaInfo").textContent = "資料載入失敗，請重新整理";
   }
