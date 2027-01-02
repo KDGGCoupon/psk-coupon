@@ -1134,11 +1134,18 @@ async function init() {
     dataLoaded = true;
     DATA_CHECKED_LABEL = checkedLabel(data.updatedAt);
     // 首頁更新日直接讀資料 updatedAt 的日期段，與 SSR 同步，不受瀏覽器時區換算影響。
-    const updatedM = String(data.updatedAt || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
-    const updatedLabel = updatedM ? `${updatedM[1]}/${Number(updatedM[2])}/${Number(updatedM[3])}` : "";
-    $("#metaInfo").textContent = updatedLabel
-      ? `共 ${ALL.length} 張優惠券・更新於 ${updatedLabel}（每日約 00:37 自動更新）`
-      : `共 ${ALL.length} 張優惠券（每日約 00:37 自動更新）`;
+    const STALE_HOURS = 36;
+    const lastSuccess = data.last_success_at ? new Date(data.last_success_at) : null;
+    if (lastSuccess && !isNaN(lastSuccess)) {
+      const fmt = new Intl.DateTimeFormat("zh-TW",{timeZone:"Asia/Taipei",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false});
+      const label = fmt.format(lastSuccess).replace(/\//g,"/");
+      const ageH = Math.max(0, Math.round((Date.now()-lastSuccess)/36e5));
+      $("#metaInfo").textContent = ageH > STALE_HOURS
+        ? `共 ${ALL.length} 張優惠券・資料更新延遲，目前顯示的是 ${label} 成功更新的資料；優惠可能已變動，請以必勝客官方資訊為準。`
+        : `共 ${ALL.length} 張優惠券・資料最後成功更新：${label}（距今約 ${ageH} 小時）`;
+    } else {
+      $("#metaInfo").textContent = `共 ${ALL.length} 張優惠券・更新時間尚未確認`;
+    }
   } catch {
     $("#metaInfo").textContent = "資料載入失敗，請重新整理";
   }

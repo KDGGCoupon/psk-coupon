@@ -26,6 +26,7 @@ import urllib.parse
 import urllib.request
 import http.cookiejar
 import random
+import os
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -55,7 +56,8 @@ TZ = timezone(timedelta(hours=8))
 EXPIRED_CODES = {"16430", "16431", "16432", "16184", "16185", "16186"}
 
 
-def fetch(url, data=None, retries=5, timeout=30):
+def fetch(url, data=None, retries=3, timeout=30):
+    # 有限重試：僅 429/5xx/網路暫時錯誤，最多 3 次總嘗試；401/403/404 不重試
     for attempt in range(retries):
         req = urllib.request.Request(url, data=data, headers=HEADERS)
         try:
@@ -64,16 +66,23 @@ def fetch(url, data=None, retries=5, timeout=30):
                 return resp.read().decode("utf-8", "replace")
         except urllib.error.HTTPError as e:
             if e.code in (429, 500, 502, 503, 504) and attempt < retries - 1:
-                time.sleep(min(60, 2 ** attempt * 5) + random.uniform(0, 3))
+                wait = min(60, 2 ** attempt * 5) + random.uniform(0, 3)
+                if e.code == 429:
+                    try:
+                        wait = min(60, float(e.headers.get("Retry-After") or wait))
+                    except Exception:
+                        pass
+                time.sleep(wait)
                 continue
+            print(f"HTTP {e.code} 不重試：{url}", file=sys.stderr)
             return None
-        except Exception:
+        except Exception as e:
             if attempt < retries - 1:
-                time.sleep(1 + attempt * 2)
+                time.sleep(1 + attempt * 2 + random.uniform(0, 1))
                 continue
+            print(f"連線失敗（已嘗試 {retries} 次）：{type(e).__name__}", file=sys.stderr)
             return None
     return None
-
 
 def check_code(code):
     body = urllib.parse.urlencode(
@@ -382,14 +391,30 @@ def main():
         print(f"明細未抓齊（{len(coupons)}/{len(valid_codes)}），"
               "不覆寫舊資料，進度保留下一輪補", file=sys.stderr)
         return 1
+    # 發佈前驗證：空集合、重複代碼、必要欄位/型別錯誤都不發佈，保留 last-known-good
+    codes = [c.get("code") for c in coupons]
+    if not coupons or len(set(codes)) != len(codes) or any(
+        not c.get("code") or not c.get("name") or not (c.get("price") is None or isinstance(c.get("price"), (int, float)))
+        for c in coupons):
+        print("驗證失敗（空/重複/欄位），不覆寫舊資料", file=sys.stderr)
+        return 1
     OUT.parent.mkdir(parents=True, exist_ok=True)
     now = datetime.now(TZ)
     old_coupons = list(fallback.values())
-    OUT.write_text(json.dumps({
+    run_url = None
+    if os.environ.get("GITHUB_RUN_ID") and os.environ.get("GITHUB_REPOSITORY"):
+        run_url = f"{os.environ.get('GITHUB_SERVER_URL','https://github.com')}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
+    payload = json.dumps({
         "updatedAt": now.isoformat(timespec="seconds"),
+        "last_success_at": now.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+        "source_run_url": run_url,
         "count": len(coupons),
         "coupons": coupons,
-    }, ensure_ascii=False, indent=1), encoding="utf-8")
+    }, ensure_ascii=False, indent=1)
+    tmp = OUT.with_suffix(".json.tmp")
+    tmp.write_text(payload, encoding="utf-8")
+    json.loads(tmp.read_text(encoding="utf-8"))  # 可完整解析才切換
+    os.replace(tmp, OUT)  # 原子發佈
     # 優惠內容實質變更（不含 updatedAt）才更新 sitemap 首頁 lastmod
     def _norm(rows):
         return sorted(json.dumps(r, ensure_ascii=False, sort_keys=True) for r in rows)
